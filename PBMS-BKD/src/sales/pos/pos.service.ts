@@ -1,78 +1,27 @@
-import { HttpService } from '@nestjs/axios';
 import {
   BadRequestException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { PaymentStatus } from '@prisma/client';
 import {
   CollectCreditPaymentDto,
   CreateSaleDto,
   UpdateSaleDto,
 } from 'src/dto/pos.dto';
+import { balanceAfter, paymentStatusFor } from '../paymentStatus';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { collectPayment } from 'src/utils/payments/collectPayment';
+import { randomUUID } from 'crypto';
+import { MarzClient, MarzError, toE164 } from 'src/payments/marz/marz.client';
+import { MarzLedgerService } from 'src/payments/marz/marz-ledger.service';
 
-interface CollectionResponse {
-  status: string;
-  message: string;
-
-  data: {
-    transaction: {
-      uuid: string;
-      reference: string;
-      status: string;
-      provider_reference: string;
-    };
-
-    collection: {
-      amount: {
-        total?: number;
-        currency?: string;
-      };
-
-      provider: string;
-      phone_number: string;
-      mode: string;
-    };
-
-    timeline: {
-      initiated_at: string;
-      estimated_settlement: string;
-    };
-
-    metadata: {
-      response_timestamp: string;
-      sandbox_mode: boolean;
-    };
-  };
-}
 @Injectable()
 export class SalesService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly httpService: HttpService,
-    private readonly configService: ConfigService,
+    private readonly marz: MarzClient,
+    private readonly ledger: MarzLedgerService,
   ) {}
-
-  private async initiateMobileMoneyCollection(
-    total: number,
-    phoneNumber: string,
-  ) {
-    const paymentResult: CollectionResponse = await collectPayment(
-      this.httpService,
-      this.configService,
-      {
-        amount: total,
-        phone_number: phoneNumber,
-        country: 'UG',
-        description: 'POS Sale Payment',
-      },
-    );
-
-    return paymentResult;
-  }
 
   async create(createSaleDto: CreateSaleDto) {
     const {
@@ -85,7 +34,6 @@ export class SalesService {
       total,
       totalWithCharges,
       balance,
-      status,
       phoneNumber,
     } = createSaleDto;
 
@@ -93,9 +41,6 @@ export class SalesService {
     let accId = 0;
     const mobileMoneyMethods = paymentMethods?.filter(
       (method) => method.type === 'MTN_MOMO' || method.type === 'AIRTEL_MOMO',
-    );
-    const hasCashOrProfMomo = paymentMethods?.some(
-      (method) => method.type === 'CASH' || method.type === 'PROF_MOMO',
     );
 
     const hasPatientAccount = paymentMethods?.some(
@@ -118,16 +63,17 @@ export class SalesService {
       usePatientAcc = true;
     }
 
-    const finalSaleStatus = hasCashOrProfMomo
-      ? PaymentStatus.PARTIALLY_PAID
-      : status;
-    const isMobileMoneyPayment =
-      mobileMoneyMethods &&
-      mobileMoneyMethods.length > 0 &&
-      totalWithCharges &&
-      totalWithCharges > total;
+    // The status follows what is still owed, not how it was paid. (It used to
+    // mark every sale paid partly in cash as "partially paid", even with nothing owed.)
+    const finalSaleStatus = paymentStatusFor(total, balance);
+    const momoTotal = (mobileMoneyMethods ?? []).reduce((a, m) => a + (Number(m.amount) || 0), 0);
+    const isMobileMoneyPayment = momoTotal > 0;
 
     if (isMobileMoneyPayment) {
+      const phone = toE164(phoneNumber);
+      if (!phone) throw new BadRequestException({ statusCode: 400, message: 'Enter the customer\'s MTN or Airtel Uganda number', field: 'phoneNumber' });
+      if (!this.marz.configured) throw new BadRequestException('Mobile money is not set up on this server (MarzPay keys are missing). Use cash or another method.');
+
       const inventories = await this.prisma.productInventory.findMany({
         where: {
           storeId,
@@ -137,30 +83,44 @@ export class SalesService {
           })),
         },
       });
-
-      // Build lookup map: "itemId-unitId" → inventory
-      const inventoryMap = new Map(
-        inventories.map((inv) => [`${inv.itemId}-${inv.unitId}`, inv]),
-      );
-
-      // 2️⃣ Check stock availability
+      const inventoryMap = new Map(inventories.map((inv) => [`${inv.itemId}-${inv.unitId}`, inv]));
       for (const saleItem of items) {
-        const key = `${saleItem.id}-${saleItem.unitId}`;
-        const inventory = inventoryMap.get(key);
-
+        const inventory = inventoryMap.get(`${saleItem.id}-${saleItem.unitId}`);
         if (!inventory || inventory.qty < saleItem.quantity) {
           throw new BadRequestException(
             `Insufficient stock for item "${saleItem.name}". Available: ${inventory?.qty ?? 0}, Required: ${saleItem.quantity}`,
           );
         }
       }
-      const response = await this.initiateMobileMoneyCollection(
-        totalWithCharges,
-        phoneNumber,
-      );
-      console.log('Mobile money collection response:', response);
 
-      // 4️⃣ Create sale record and payment records inside a transaction
+      // The customer pays the mobile money part plus its charge (worked out by the till).
+      const charge = Math.max(0, Math.round((Number(totalWithCharges) || 0) - (Number(total) || 0)));
+      const toCollect = Math.round(momoTotal + charge);
+      const reference = randomUUID();
+      const customer = customerId ? await this.prisma.client.findUnique({ where: { id: customerId }, select: { firstName: true, lastName: true } }).catch(() => null) : null;
+      const entry = {
+        direction: 'IN' as const,
+        kind: 'COLLECTION' as const,
+        purpose: 'POS_SALE' as const,
+        reference,
+        amount: toCollect,
+        charge,
+        phone,
+        description: 'POS sale payment',
+        counterparty: customer ? `${customer.firstName} ${customer.lastName}` : null,
+        initiatedById: servedBy,
+      };
+
+      let marz: Awaited<ReturnType<MarzClient['collect']>>;
+      try {
+        marz = await this.marz.collect({ amount: toCollect, phone, reference, description: 'POS sale payment' });
+      } catch (e) {
+        const msg = e instanceof MarzError ? e.message : (e as Error).message;
+        await this.ledger.record({ ...entry, status: 'FAILED', failureReason: msg.slice(0, 250), settled: true, lastResponse: e instanceof MarzError ? e.body : null });
+        throw new BadRequestException(`The mobile money request could not be sent: ${msg}`);
+      }
+
+      // Record the sale (not yet completed: stock leaves when the payment succeeds).
       const sale = await this.prisma.$transaction(async (tx) => {
         const createdSale = await tx.sale.create({
           data: {
@@ -175,11 +135,7 @@ export class SalesService {
             notes,
             items: JSON.parse(JSON.stringify(items)),
           },
-          include: {
-            client: true,
-            store: true,
-            employee: true,
-          },
+          include: { client: true, store: true, employee: true },
         });
 
         const salePayments = await Promise.all(
@@ -189,11 +145,7 @@ export class SalesService {
                 saleId: createdSale.id,
                 amount: method.amount,
                 paymentMethod: method.type,
-                referenceId: mobileMoneyMethods.some(
-                  (mobileMethod) => mobileMethod.type === method.type,
-                )
-                  ? response.data.transaction.reference
-                  : '',
+                referenceId: mobileMoneyMethods.some((m) => m.type === method.type) ? reference : '',
                 notes,
                 cashierId: servedBy,
               },
@@ -201,48 +153,35 @@ export class SalesService {
           ),
         );
 
-        console.log('sale payments:', salePayments);
-        const mobilePayments = salePayments.filter((payment) =>
-          ['MTN_MOMO', 'AIRTEL_MOMO'].includes(payment.paymentMethod),
-        );
-
-        if (mobilePayments.length > 0) {
-          await Promise.all(
-            mobilePayments.map((payment) =>
-              tx.salePaymentTransactionHistory.create({
-                data: {
-                  salePaymentId: payment.id,
-                  transaction_uuid: response.data.transaction.uuid,
-                  transaction_reference: response.data.transaction.reference,
-                  provider_transaction_id:
-                    response.data.transaction.provider_reference,
-                  amount: payment.amount,
-                  amount_formatted: String(payment.amount),
-                  currency: 'UGX',
-                  payment_method: payment.paymentMethod,
-                  provider: response.data.collection.provider,
-                  provider_mode: response.data.collection.mode,
-                  phone_number: response.data.collection.phone_number,
-                  status: 'PENDING',
-                  description: 'Mobile money collection initiated',
-                  notes: 'Mobile money collection initiated',
-                  cashierId: servedBy,
-                  transaction_initiated_at: response.data.timeline?.initiated_at
-                    ? new Date(response.data.timeline.initiated_at)
-                    : null,
-                },
-              }),
-            ),
-          );
+        const momoPayment = salePayments.find((p) => ['MTN_MOMO', 'AIRTEL_MOMO'].includes(p.paymentMethod));
+        if (momoPayment) {
+          await tx.salePaymentTransactionHistory.create({
+            data: {
+              salePaymentId: momoPayment.id,
+              transaction_uuid: marz.uuid ?? reference,
+              transaction_reference: reference,
+              amount: toCollect,
+              amount_formatted: String(toCollect),
+              currency: 'UGX',
+              payment_method: momoPayment.paymentMethod,
+              provider: marz.provider,
+              phone_number: phone,
+              status: 'PENDING',
+              description: 'Mobile money collection initiated',
+              notes: 'Mobile money collection initiated',
+              cashierId: servedBy,
+              transaction_initiated_at: new Date(),
+            },
+          });
         }
-
         return createdSale;
       });
 
+      await this.ledger.record({ ...entry, marzId: marz.uuid, provider: marz.provider, status: marz.status, saleId: sale.id, lastResponse: marz.raw });
+
       return {
-        message:
-          'Mobile money collection initiated. Sale will be completed upon successful payment.',
-        data: { sale, transaction: response.data.transaction },
+        message: 'Mobile money request sent. The sale completes when the customer approves it on their phone.',
+        data: { sale, transaction: { reference, uuid: marz.uuid, status: marz.status } },
         status: 200,
       };
     } else {
@@ -471,8 +410,8 @@ export class SalesService {
       );
 
     // Update sale balance and status
-    const newBalance = Number(sale.balance) - dto.amountPaid;
-    const newStatus = newBalance === 0 ? 'FULLY_PAID' : 'PARTIALLY_PAID';
+    const newBalance = balanceAfter(sale.balance, dto.amountPaid);
+    const newStatus = paymentStatusFor(sale.total, newBalance);
 
     const updatedSale = await this.prisma.sale.update({
       where: { id: dto.saleId },

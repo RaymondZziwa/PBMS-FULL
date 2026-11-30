@@ -43,7 +43,7 @@ const ClubSettings = () => {
     if ((storeId || null) !== (saved.storeId ? String(saved.storeId) : null)) lines.push(`Marketplace store: ${storeOptions.find((o) => o.value === (saved.storeId ? String(saved.storeId) : ""))?.label} → ${storeOptions.find((o) => o.value === storeId)?.label}`);
     const ok = await confirm({
       title: "Save club settings?",
-      message: "Prices in the members' shop change straight away. Orders already placed keep their discount.",
+      message: "Monk Shop prices change straight away. Orders already placed keep their discount.",
       details: <ul className="m-0 list-disc pl-5">{lines.map((l) => <li key={l}>{l}</li>)}</ul>,
       confirmLabel: "Save",
     });
@@ -69,7 +69,7 @@ const ClubSettings = () => {
         <div className="space-y-4">
           <Card className="p-4 sm:p-5">
             <h2 className="m-0 flex items-center gap-2 text-base font-semibold text-brand-ink"><FiPercent aria-hidden="true" className="text-brand-text" /> Club discount</h2>
-            <p className="m-0 mt-1 text-sm text-brand-muted">Members get this much off every product in the shop.</p>
+            <p className="m-0 mt-1 text-sm text-brand-muted">Members get this much off every product in the Monk Shop.</p>
             <div role="radiogroup" aria-label="Discount" className="mt-4 flex flex-wrap gap-2">
               {PRESETS.map((p) => (
                 <button key={p} type="button" role="radio" aria-checked={d === p} onClick={() => { setDiscount(String(p)); setError(null); }} className={`h-10 min-w-[64px] rounded-lg border px-3 text-sm font-semibold ${d === p ? "border-brand bg-brand text-white" : "border-line bg-surface text-brand-ink hover:border-brand/50"}`}>
@@ -89,7 +89,7 @@ const ClubSettings = () => {
 
           <Card className="p-4 sm:p-5">
             <h2 className="m-0 text-base font-semibold text-brand-ink">Marketplace store</h2>
-            <p className="m-0 mt-1 text-sm text-brand-muted">Products marked "show in POS" are sold in the shop. Choose the store whose stock decides what's available.</p>
+            <p className="m-0 mt-1 text-sm text-brand-muted">Products marked "show in POS" are sold in the Monk Shop. Choose the store whose stock decides what's available.</p>
             <div className="mt-4 max-w-md">
               <Combobox label="Store" value={storeId} onChange={setStoreId} options={storeOptions} searchPlaceholder="Search stores" />
             </div>

@@ -145,7 +145,7 @@ const Cart = () => {
         <div className="card mx-auto flex max-w-md flex-col items-center p-10 text-center">
           <FiShoppingCart className="h-10 w-10 text-ink-muted" aria-hidden="true" />
           <p className="m-0 mt-3 text-lg font-semibold">Your cart is empty</p>
-          <Link to="/shop" className="mt-5 inline-flex h-11 items-center rounded-xl bg-brand px-5 font-semibold text-white no-underline">Go to the shop</Link>
+          <Link to="/shop" className="mt-5 inline-flex h-11 items-center rounded-xl bg-brand px-5 font-semibold text-white no-underline">Go to the Monk Shop</Link>
         </div>
       </AppShell>
     );

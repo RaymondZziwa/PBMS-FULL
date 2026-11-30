@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CLUB_TAGLINE } from "../lib/brand";
 import { NavLink } from "react-router-dom";
 import { FiAward, FiBarChart2, FiHome, FiSettings, FiShoppingBag, FiShoppingCart } from "react-icons/fi";
 import { useAuth } from "../lib/auth";
@@ -9,7 +10,7 @@ import { Logo, ThemeToggle, cx } from "./ui";
 
 const NAV = [
   { to: "/", label: "Home", icon: FiHome, end: true },
-  { to: "/shop", label: "Shop", icon: FiShoppingBag },
+  { to: "/shop", label: "Monk Shop", icon: FiShoppingBag },
   { to: "/leaderboard", label: "Ranks", icon: FiAward },
   { to: "/tracker", label: "Tracker", icon: FiBarChart2 },
   { to: "/settings", label: "Settings", icon: FiSettings },
@@ -28,6 +29,7 @@ const AppShell = ({ children, title }: { children: ReactNode; title?: string }) 
           <span className="leading-tight">
             <span className="block font-display text-base font-semibold">Amatugunda</span>
             <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted">Monk Club</span>
+            <span className="block text-[11px] italic text-ink-muted">{CLUB_TAGLINE}</span>
           </span>
           <nav className="ml-4 hidden gap-1 md:flex" aria-label="Main">
             {NAV.map((n) => (

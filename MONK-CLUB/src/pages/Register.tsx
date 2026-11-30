@@ -18,7 +18,8 @@ type Form = {
   surname: string;
   firstName: string;
   otherName: string;
-  idType: "NATIONAL_ID" | "PASSPORT" | "";
+  idType: "NATIONAL_ID" | "PASSPORT" | "OTHER" | "";
+  idTypeOther: string;
   idNumber: string;
   profession: string;
   address: Address;
@@ -36,6 +37,7 @@ const empty: Form = {
   firstName: "",
   otherName: "",
   idType: "",
+  idTypeOther: "",
   idNumber: "",
   profession: "",
   address: { country: "Uganda", district: "", county: "", subCounty: "", address: "" },
@@ -48,22 +50,24 @@ const empty: Form = {
 /** Which step a field (from the API) belongs to. */
 const stepOf = (field: string) =>
   field === "photo" ? 0
-  : ["title", "surname", "firstName", "otherName", "idType", "idNumber", "profession"].includes(field) ? 1
+  : ["title", "surname", "firstName", "otherName", "idType", "idTypeOther", "idNumber", "profession"].includes(field) ? 1
   : ["country", "district", "county", "subCounty", "address"].includes(field) ? 2
   : ["phone1", "phone2", "email"].includes(field) ? 3
   : field.startsWith("nextOfKin") ? 4
   : field === "attachments" ? 5
   : 6;
 
-const validate = (step: number, f: Form, docs: Doc[], agree: boolean): Errors => {
+const validate = (step: number, f: Form, docs: Doc[], agree: boolean, hasPhoto: boolean): Errors => {
   const e: Errors = {};
+  if (step === 0 && !hasPhoto) e.photo = "Add a photo of yourself. It goes on your membership card.";
   if (step === 1) {
     if (!f.title) e.title = "Choose a title";
     if (!f.surname.trim()) e.surname = "Enter your surname";
     if (!f.firstName.trim()) e.firstName = "Enter your first name";
-    if (!f.idType) e.idType = "Choose National ID or Passport";
+    if (!f.idType) e.idType = "Choose your identification document";
+    if (f.idType === "OTHER" && !f.idTypeOther.trim()) e.idTypeOther = "Say which document it is";
     const id = f.idNumber.replace(/\s+/g, "").toUpperCase();
-    if (id.length < 5) e.idNumber = "Enter the number on your document";
+    if (id.length < 4) e.idNumber = "Enter the number on your document";
     else if (f.idType === "NATIONAL_ID" && !/^[A-Z0-9]{14}$/.test(id)) e.idNumber = "A National ID number (NIN) has 14 letters and numbers";
   }
   if (step === 2) {
@@ -87,7 +91,7 @@ const validate = (step: number, f: Form, docs: Doc[], agree: boolean): Errors =>
       if (k.email.trim() && !isEmail(k.email)) e[`nextOfKin.${i}.email`] = "Check the email";
     });
   }
-  if (step === 5 && !docs.length) e.attachments = "Attach a copy of your National ID or passport";
+  if (step === 5 && !docs.length) e.attachments = "Attach a copy of your ID document";
   if (step === 6 && !agree) e.agree = "Please confirm before sending";
   return e;
 };
@@ -140,7 +144,7 @@ const Register = () => {
   };
 
   const next = () => {
-    const e = validate(step, f, docs, agree);
+    const e = validate(step, f, docs, agree, !!photo);
     setErrors(e);
     if (Object.keys(e).length) {
       setTimeout(() => document.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')?.focus?.(), 30);
@@ -167,7 +171,7 @@ const Register = () => {
     if (bad) return setErrors({ attachments: bad });
     setErrors({});
     setDocs((d) =>
-      [...d, ...list.map((file, i) => ({ file, label: d.length + i === 0 ? (f.idType === "PASSPORT" ? "Passport" : "National ID") : "" }))].slice(0, 6),
+      [...d, ...list.map((file, i) => ({ file, label: d.length + i === 0 ? (f.idType === "PASSPORT" ? "Passport" : f.idType === "OTHER" ? f.idTypeOther.trim() || "ID document" : "National ID") : "" }))].slice(0, 6),
     );
   };
 
@@ -180,6 +184,7 @@ const Register = () => {
       firstName: f.firstName,
       otherName: f.otherName,
       idType: f.idType,
+      idTypeOther: f.idType === "OTHER" ? f.idTypeOther.trim() : undefined,
       idNumber: f.idNumber.replace(/\s+/g, "").toUpperCase(),
       profession: f.profession,
       ...f.address,
@@ -216,7 +221,7 @@ const Register = () => {
           <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-good dark:bg-green-950"><FiCheckCircle className="h-8 w-8" aria-hidden="true" /></span>
           <h1 className="m-0 mt-5 font-display text-3xl font-semibold">Application sent</h1>
           <p className="m-0 mt-3 text-ink-muted">Thank you, {f.firstName}. Your application is <strong className="text-ink">waiting for approval</strong>. We'll let you know {contact}.</p>
-          <p className="m-0 mt-3 text-ink-muted">Once approved, you'll receive a temporary password to sign in and pay the registration fee.</p>
+          <p className="m-0 mt-3 text-ink-muted">Once approved, you'll receive your member number and a temporary password to sign in and pay for your initial Monk Package.</p>
           <Link to="/login" className="mt-8 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand font-semibold text-white no-underline">Go to sign in</Link>
         </div>
       </AuthLayout>
@@ -224,7 +229,7 @@ const Register = () => {
   }
 
   const pct = Math.round(((step + 1) / STEPS.length) * 100);
-  const docLabel = f.idType === "PASSPORT" ? "passport" : "National ID";
+  const docLabel = f.idType === "PASSPORT" ? "passport" : f.idType === "OTHER" ? f.idTypeOther.trim() || "ID document" : "National ID";
 
   return (
     <AuthLayout wide>
@@ -243,8 +248,8 @@ const Register = () => {
       </h1>
       <p className="m-0 mt-1.5 text-ink-muted">
         {[
-          "It goes on your membership card. You can skip this and add it later.",
-          "As it appears on your ID or passport.",
+          "It goes on your membership card, so make it a clear photo of your face.",
+          "As it appears on your ID document.",
           "Choose your country first.",
           "You'll sign in with your phone number or email.",
           "At least one person we can contact. You can add up to four.",
@@ -279,10 +284,13 @@ const Register = () => {
               <TextInput label="First name" required value={f.firstName} onChange={(v) => set("firstName", v)} error={errors.firstName} autoComplete="given-name" />
               <TextInput fieldClassName="sm:col-span-2" label="Other name" value={f.otherName} onChange={(v) => set("otherName", v)} autoComplete="additional-name" />
             </div>
-            <Chips label="Identification" required value={f.idType} onChange={(v) => set("idType", v as Form["idType"])} options={[{ value: "NATIONAL_ID", label: "National ID" }, { value: "PASSPORT", label: "Passport" }]} error={errors.idType} />
+            <Chips label="Identification" required value={f.idType} onChange={(v) => set("idType", v as Form["idType"])} options={[{ value: "NATIONAL_ID", label: "National ID" }, { value: "PASSPORT", label: "Passport" }, { value: "OTHER", label: "Any other ID" }]} error={errors.idType} />
+            {f.idType === "OTHER" && (
+              <TextInput label="Which document?" required value={f.idTypeOther} onChange={(v) => set("idTypeOther", v)} error={errors.idTypeOther} maxLength={80} placeholder="e.g. Driving permit, Voter's card" />
+            )}
             {f.idType && (
               <TextInput
-                label={f.idType === "PASSPORT" ? "Passport number" : "National ID number (NIN)"}
+                label={f.idType === "PASSPORT" ? "Passport number" : f.idType === "OTHER" ? "Document number" : "National ID number (NIN)"}
                 required
                 value={f.idNumber}
                 onChange={(v) => set("idNumber", v.toUpperCase())}
@@ -378,7 +386,7 @@ const Register = () => {
           <Link to="/login" className="inline-flex h-[52px] items-center rounded-xl px-4 font-semibold text-brand-text no-underline hover:bg-subtle">Sign in instead</Link>
         )}
         <Button size="lg" className="flex-1" onClick={next} loading={busy}>
-          {step === 0 && !photo ? "Skip for now" : step === STEPS.length - 1 ? "Send application" : "Continue"}
+          {step === STEPS.length - 1 ? "Send application" : "Continue"}
         </Button>
       </div>
     </AuthLayout>

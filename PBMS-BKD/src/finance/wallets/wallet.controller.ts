@@ -8,7 +8,6 @@ import {
   Delete,
 } from '@nestjs/common';
 import { WalletService } from './wallet.service';
-import { CreateWalletDto, UpdateWalletDto } from './dto';
 import { RequirePermissions } from 'src/auth/decorators';
 import { PERMISSIONS } from 'src/auth/permissions';
 
@@ -18,19 +17,19 @@ export class WalletController {
   constructor(private readonly walletService: WalletService) {}
 
   @Post('create')
-  create(@Body() createWalletDto: CreateWalletDto) {
-    return this.walletService.create(createWalletDto);
+  create(@Body() body: Record<string, unknown>) {
+    return this.walletService.create(body);
   }
 
-  @RequirePermissions(PERMISSIONS.FINANCE, PERMISSIONS.SALES, PERMISSIONS.EXHIBITION)
+  @RequirePermissions(PERMISSIONS.FINANCE, PERMISSIONS.SALES, PERMISSIONS.EXHIBITION, PERMISSIONS.LOYALTY, PERMISSIONS.EXPENSES)
   @Get('all')
   findAll() {
     return this.walletService.findAll();
   }
 
   @Patch('modify/:id')
-  update(@Param('id') id: string, @Body() updateWalletDto: UpdateWalletDto) {
-    return this.walletService.update(parseInt(id), updateWalletDto);
+  update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.walletService.update(parseInt(id), body);
   }
 
   @Post('toggle/:id')

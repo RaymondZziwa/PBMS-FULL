@@ -9,7 +9,8 @@ export type Member = {
   firstName: string;
   otherName?: string | null;
   name: string;
-  idType: "NATIONAL_ID" | "PASSPORT";
+  idType: "NATIONAL_ID" | "PASSPORT" | "OTHER";
+  idTypeOther?: string | null;
   idNumber: string;
   country: string;
   district?: string | null;
@@ -23,6 +24,8 @@ export type Member = {
   photoUrl?: string | null;
   status: MemberStatus;
   cardNumber?: string | null;
+  /** The club member number (111, 112…), given at approval. */
+  memberNumber?: number | null;
   /** Signed code for the card's QR, checked by the server when scanned. */
   cardCode?: string | null;
   mustChangePassword: boolean;

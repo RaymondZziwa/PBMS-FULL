@@ -154,11 +154,12 @@ const Settings = () => {
         {photoError && <Alert tone="error">{photoError}</Alert>}
         {saved && <Alert tone="success">{saved}</Alert>}
 
-        <Section title="Personal details" summary={`${member.idType === "PASSPORT" ? "Passport" : "National ID"} ${member.idNumber}`} open={open === "personal"} onToggle={() => toggle("personal")}>
+        <Section title="Personal details" summary={`${member.idType === "PASSPORT" ? "Passport" : member.idType === "OTHER" ? member.idTypeOther ?? "ID" : "National ID"} ${member.idNumber}`} open={open === "personal"} onToggle={() => toggle("personal")}>
           <dl className="m-0 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {[
               ["Full name", `${member.title} ${member.name}`],
-              [member.idType === "PASSPORT" ? "Passport number" : "National ID number", member.idNumber],
+              ...(member.memberNumber ? [["Member number", String(member.memberNumber)] as [string, string]] : []),
+              [member.idType === "PASSPORT" ? "Passport number" : member.idType === "OTHER" ? `${member.idTypeOther ?? "ID"} number` : "National ID number", member.idNumber],
               ["Telephone 1", phone(member.phone1)],
               ["Member since", date(member.activatedAt)],
             ].map(([k, v]) => (

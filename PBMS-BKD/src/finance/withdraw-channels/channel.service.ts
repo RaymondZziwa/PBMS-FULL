@@ -1,307 +1,168 @@
 import { HttpService } from '@nestjs/axios';
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomInt } from 'crypto';
 import { firstValueFrom } from 'rxjs';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { GenericResponse } from 'src/utils/genericResponse';
-import { ValidateBankAccountDto } from './dto/validateBankAccount.dto';
+import { MarzClient, MarzError, toE164 } from 'src/payments/marz/marz.client';
 
+const bad = (field: string, message: string) => new BadRequestException({ statusCode: 400, message, field });
+const text = (v: unknown, max = 120) => {
+  const s = String(v ?? '').replace(/\s+/g, ' ').trim();
+  return s ? s.slice(0, max) : null;
+};
+
+const USAGE = { _count: { select: { WithdrawHistory: true, TransactionHistory: true } } } as const;
+
+/**
+ * Where wallets can pay out to: company bank accounts and mobile money numbers.
+ * A channel must be verified before money can be sent to it (bank accounts with
+ * MarzPay, phone numbers with an SMS code). Changing the number un-verifies it.
+ */
 @Injectable()
 export class ChannelService {
+  private readonly logger = new Logger('WithdrawChannels');
+
   constructor(
-    private readonly prismaService: PrismaService,
-    private readonly configService: ConfigService,
-    private readonly httpService: HttpService,
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+    private readonly http: HttpService,
+    private readonly marz: MarzClient,
   ) {}
 
-  async create(data: {
-    type: 'BANK_TRANSFER' | 'MOBILE_MONEY';
-    name: string;
-    phoneNumber?: string;
-    bank?: string;
-    accountNumber?: string;
-  }): Promise<GenericResponse> {
-    const channel = await this.prismaService.withdrawChannel.create({ data });
-    return {
-      status: 200,
-      data: channel,
-      message: 'Channel created successfully',
-    };
-  }
-
-  async findAll(): Promise<GenericResponse> {
-    const channels = await this.prismaService.withdrawChannel.findMany();
-    return {
-      status: 200,
-      data: channels,
-      message: 'Channels fetched successfully',
-    };
-  }
-
-  async update(
-    id: number,
-    data: {
-      type?: 'BANK_TRANSFER' | 'MOBILE_MONEY';
-      name?: string;
-      phoneNumber?: string;
-      bank?: string;
-      accountNumber?: string;
-    },
-  ): Promise<GenericResponse> {
-    const channel = await this.prismaService.withdrawChannel.update({
-      where: { id },
-      data,
-    });
-    return {
-      status: 200,
-      data: channel,
-      message: 'Channel modified successfully',
-    };
-  }
-
-  async remove(id: number): Promise<GenericResponse> {
-    const channel = await this.prismaService.withdrawChannel.delete({
-      where: { id },
-    });
-    return {
-      status: 200,
-      data: channel,
-      message: 'Channel deleted successfully',
-    };
-  }
-
-  //get list of supported banks
-  async getSupportedBanks(): Promise<GenericResponse> {
-    const authHeader = this.configService.get<string>('MARZ_AUTH_HEADER');
-
-    const response = await firstValueFrom(
-      this.httpService.get(
-        this.configService.getOrThrow<string>('MARZ_SUPPORTED_BANKS_URL'),
-        {
-          headers: {
-            Authorization: `Basic ${authHeader}`,
-            'Content-Type': 'application/json',
-          },
-        },
-      ),
-    );
-    return {
-      status: 200,
-      data: response.data,
-      message: 'Supported banks fetched successfully',
-    };
-  }
-
-  async sendMobileMoneyVerificationCode(id: number): Promise<GenericResponse> {
-    const channel = await this.prismaService.withdrawChannel.findUnique({
-      where: { id },
-    });
-
-    if (!channel) {
-      return {
-        status: 404,
-        data: null,
-        message: 'Channel not found',
-      };
+  private read(body: Record<string, unknown>) {
+    const type = body.type === 'MOBILE_MONEY' ? 'MOBILE_MONEY' : body.type === 'BANK_TRANSFER' ? 'BANK_TRANSFER' : null;
+    if (!type) throw bad('type', 'Choose bank account or mobile money');
+    const name = text(body.name, 160);
+    if (!name) throw bad('name', type === 'BANK_TRANSFER' ? 'Enter the account name' : 'Enter the name on the number');
+    if (type === 'MOBILE_MONEY') {
+      const phone = toE164(body.phoneNumber);
+      if (!phone) throw bad('phoneNumber', 'Enter an MTN or Airtel Uganda number');
+      return { type, name, phoneNumber: phone, bank: null, accountNumber: null };
     }
-
-    if (channel.type !== 'MOBILE_MONEY') {
-      return {
-        status: 400,
-        data: null,
-        message: 'Channel is not a mobile money channel',
-      };
-    }
-
-    const smsUrl = this.configService.get<string>('SMS_URL');
-    const smsSecret = this.configService.get<string>('SMS_SECRET');
-
-    const generateSixDigitPIN = (): string => {
-      return Math.floor(100000 + Math.random() * 900000).toString();
-    };
-
-    const message = `PBMS channel verification code: ${generateSixDigitPIN()}. This code will expire in 10 minutes.`;
-
-    const smsEndpoint = `${smsUrl}/sms/send`;
-    const response = await firstValueFrom(
-      this.httpService.post(
-        smsEndpoint,
-        {
-          recipients: channel.phoneNumber,
-          message: message,
-        },
-        {
-          headers: {
-            'api-key': smsSecret,
-            'Content-Type': 'application/json',
-          },
-        },
-      ),
-    );
-
-    console.log('SMS response', response.data);
-
-    await this.prismaService.channelVerificationCode.create({
-      data: {
-        channelId: id,
-        code: message.split(': ')[1].split('.')[0], //extract the code from the message
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000), //set expiration time to 10 minutes from now
-      },
-    });
-
-    return {
-      status: 200,
-      data: null,
-      message: 'Verification code sent successfully',
-    };
+    const bank = text(body.bank, 120);
+    const accountNumber = String(body.accountNumber ?? '').replace(/\s+/g, '');
+    if (!bank) throw bad('bank', 'Choose the bank');
+    if (!/^[0-9A-Za-z-]{5,30}$/.test(accountNumber)) throw bad('accountNumber', 'Enter the account number (digits only)');
+    return { type, name, phoneNumber: null, bank, accountNumber };
   }
 
-  async validateMobileMoneyVerificationCode(
-    channelId: number,
-    code: string,
-  ): Promise<GenericResponse> {
-    const record = await this.prismaService.channelVerificationCode.findFirst({
+  private async clash(data: { type: string; phoneNumber: string | null; bank: string | null; accountNumber: string | null }, id?: number) {
+    const found = await this.prisma.withdrawChannel.findFirst({
       where: {
-        channelId,
-        code,
-        expiresAt: {
-          gt: new Date(),
-        },
+        ...(id ? { NOT: { id } } : {}),
+        ...(data.type === 'MOBILE_MONEY' ? { phoneNumber: data.phoneNumber } : { bank: data.bank, accountNumber: data.accountNumber }),
       },
+      select: { name: true },
     });
-
-    if (!record) {
-      return {
-        status: 400,
-        data: null,
-        message: 'Invalid or expired verification code',
-      };
-    }
-
-    // Verify the sent code matches the record code
-    if (record.code === code) {
-      // Update channel to verified only if codes match
-      await this.prismaService.withdrawChannel.update({
-        where: { id: channelId },
-        data: { isVerified: true },
-      });
-    }
-
-    // Delete the record after successful validation
-    await this.prismaService.channelVerificationCode.delete({
-      where: { id: record.id },
-    });
-
-    return {
-      status: 200,
-      data: null,
-      message: 'Verification code validated successfully',
-    };
+    if (found) throw new ConflictException({ statusCode: 409, message: `This is already saved as ${found.name}`, field: data.type === 'MOBILE_MONEY' ? 'phoneNumber' : 'accountNumber' });
   }
 
-  //validate bank account details
-  //validate bank account details
-  //validate bank account details
-  async validateBankAccountDetails(id: string): Promise<GenericResponse> {
+  async create(body: Record<string, unknown>) {
+    const data = this.read(body);
+    await this.clash(data);
+    const channel = await this.prisma.withdrawChannel.create({ data, include: USAGE });
+    return { status: 201, data: channel, message: `${channel.name} added. Verify it before sending money to it.` };
+  }
+
+  async findAll() {
+    const channels = await this.prisma.withdrawChannel.findMany({ include: USAGE, orderBy: { createdAt: 'desc' } });
+    return { status: 200, data: channels, message: 'Channels fetched successfully' };
+  }
+
+  async update(id: number, body: Record<string, unknown>) {
+    const existing = await this.prisma.withdrawChannel.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Channel not found');
+    const data = this.read({ ...existing, ...body });
+    await this.clash(data, id);
+    const moved = data.type !== existing.type || data.phoneNumber !== existing.phoneNumber || data.bank !== existing.bank || data.accountNumber !== existing.accountNumber;
+    const channel = await this.prisma.withdrawChannel.update({ where: { id }, data: { ...data, ...(moved ? { isVerified: false } : {}) }, include: USAGE });
+    return { status: 200, data: channel, message: moved ? 'Saved. The details changed, so verify the channel again.' : 'Channel saved' };
+  }
+
+  /** Channels with payouts can't be deleted (they're part of the money trail). */
+  async remove(id: number) {
+    const channel = await this.prisma.withdrawChannel.findUnique({ where: { id }, include: USAGE });
+    if (!channel) throw new NotFoundException('Channel not found');
+    const payouts = await this.prisma.clubPayout.count({ where: { channelId: id } });
+    if (channel._count.WithdrawHistory || channel._count.TransactionHistory || payouts) {
+      throw new ConflictException(`${channel.name} has received payouts, so it can't be deleted`);
+    }
+    await this.prisma.withdrawChannel.delete({ where: { id } });
+    return { status: 200, data: { id }, message: `${channel.name} deleted` };
+  }
+
+  async getSupportedBanks() {
     try {
-      const authHeader = this.configService.get<string>('MARZ_AUTH_HEADER');
+      const res = await this.marz.banks();
+      const list = res?.data?.banks ?? res?.data ?? res?.banks ?? res;
+      return { status: 200, data: Array.isArray(list) ? list : [], message: 'Supported banks' };
+    } catch (e) {
+      throw new ServiceUnavailableException(e instanceof MarzError ? e.message : 'Could not load the list of banks');
+    }
+  }
 
-      const channel = await this.prismaService.withdrawChannel.findUnique({
-        where: { id: parseInt(id) },
-      });
+  // ── Mobile money: SMS code ───────────────────────────────
 
-      if (!channel) {
-        return {
-          status: 404,
-          data: null,
-          message: 'Channel not found',
-        };
-      }
+  async sendMobileMoneyVerificationCode(id: number) {
+    const channel = await this.prisma.withdrawChannel.findUnique({ where: { id } });
+    if (!channel) throw new NotFoundException('Channel not found');
+    if (channel.type !== 'MOBILE_MONEY' || !channel.phoneNumber) throw new BadRequestException('This is not a mobile money channel');
+    const smsUrl = this.config.get<string>('SMS_URL');
+    const smsSecret = this.config.get<string>('SMS_SECRET');
+    if (!smsUrl || !smsSecret) throw new ServiceUnavailableException('SMS is not set up on this server (SMS_URL / SMS_SECRET).');
 
-      if (channel.type !== 'BANK_TRANSFER') {
-        return {
-          status: 400,
-          data: null,
-          message: 'Channel is not a bank transfer channel',
-        };
-      }
+    const recent = await this.prisma.channelVerificationCode.count({ where: { channelId: id, createdAt: { gt: new Date(Date.now() - 60_000) } } });
+    if (recent) throw new ConflictException('A code was sent less than a minute ago. Wait a moment before asking again.');
 
-      const response = await firstValueFrom(
-        this.httpService.post(
-          this.configService.getOrThrow<string>(
-            'MARZ_GET_VALIDATE_BANK_ACCOUNT_URL',
-          ),
-          {
-            account_number: channel.accountNumber,
-            bank_name: channel.bank,
-          },
-          {
-            headers: {
-              Authorization: `Basic ${authHeader}`,
-              'Content-Type': 'application/json',
-            },
-          },
+    const code = String(randomInt(100000, 1000000));
+    try {
+      await firstValueFrom(
+        this.http.post(
+          `${smsUrl.replace(/\/$/, '')}/sms/send`,
+          { recipients: channel.phoneNumber, message: `PBMS verification code: ${code}. It expires in 10 minutes.` },
+          { headers: { 'api-key': smsSecret, 'Content-Type': 'application/json' }, timeout: 20_000 },
         ),
       );
-
-      // Check if validation was successful based on response data
-      const isValid =
-        response.data?.status?.toLowerCase() === 'success' ||
-        response.data?.data?.isValid === true ||
-        response.data?.verified === true;
-
-      if (isValid) {
-        await this.prismaService.withdrawChannel.update({
-          where: { id: parseInt(id) },
-          data: { isVerified: true, name: response.data.data.account_name },
-        });
-
-        // Return 200 for successful validation
-        return {
-          status: 200,
-          data: response.data,
-          message: 'Bank account details have been verified successfully',
-        };
-      } else {
-        // Return 400 for validation failure - THIS IS THE KEY CHANGE
-        return {
-          status: 400,
-          data: response.data,
-          message:
-            response.data?.message ||
-            'Bank account details validation failed. Check the provided details and try again',
-        };
-      }
-    } catch (error) {
-      console.error('Bank account validation error:', error);
-
-      if (error.response) {
-        // Check if it's a validation error from external API
-        const isValidationError =
-          error.response.status === 400 || error.response.status === 422;
-
-        if (isValidationError) {
-          return {
-            status: 400,
-            data: error.response.data,
-            message:
-              error.response.data?.message || 'Bank account validation failed',
-          };
-        }
-
-        return {
-          status: error.response.status || 500,
-          data: error.response.data,
-          message:
-            error.response.data?.message || 'External API error occurred',
-        };
-      }
-
-      return {
-        status: 500,
-        data: null,
-        message: error.message || 'Internal server error',
-      };
+    } catch (e) {
+      this.logger.warn(`SMS to ${channel.phoneNumber} failed: ${(e as Error).message}`);
+      throw new ServiceUnavailableException('The SMS could not be sent. Try again shortly.');
     }
+    await this.prisma.channelVerificationCode.deleteMany({ where: { channelId: id } });
+    await this.prisma.channelVerificationCode.create({ data: { channelId: id, code, expiresAt: new Date(Date.now() + 10 * 60_000) } });
+    return { status: 200, data: null, message: `Code sent to ${channel.phoneNumber}` };
+  }
+
+  async validateMobileMoneyVerificationCode(channelId: number, codeRaw: unknown) {
+    const code = String(codeRaw ?? '').trim();
+    if (!/^\d{6}$/.test(code)) throw bad('code', 'Enter the 6-digit code');
+    const record = await this.prisma.channelVerificationCode.findFirst({ where: { channelId, expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'desc' } });
+    if (!record) throw bad('code', 'The code has expired. Send a new one.');
+    if (record.code !== code) throw bad('code', "That code doesn't match");
+    await this.prisma.channelVerificationCode.deleteMany({ where: { channelId } });
+    const channel = await this.prisma.withdrawChannel.update({ where: { id: channelId }, data: { isVerified: true }, include: USAGE });
+    return { status: 200, data: channel, message: `${channel.name} is verified` };
+  }
+
+  // ── Bank account: MarzPay check ──────────────────────────
+
+  async validateBankAccountDetails(idRaw: string) {
+    const id = Number(idRaw);
+    const channel = await this.prisma.withdrawChannel.findUnique({ where: { id } });
+    if (!channel) throw new NotFoundException('Channel not found');
+    if (channel.type !== 'BANK_TRANSFER' || !channel.bank || !channel.accountNumber) throw new BadRequestException('This is not a bank account channel');
+    let res: any;
+    try {
+      res = await this.marz.validateBankAccount(channel.bank, channel.accountNumber);
+    } catch (e) {
+      const msg = e instanceof MarzError ? e.message : (e as Error).message;
+      throw new BadRequestException(`The bank account could not be verified: ${msg}`);
+    }
+    const d = res?.data ?? {};
+    const valid = d.valid === true || d.is_valid === true || d.isValid === true || d.verified === true || (String(res?.status).toLowerCase() === 'success' && d.valid !== false && d.is_valid !== false);
+    if (!valid) throw new BadRequestException(res?.message || 'The bank says these account details are not valid');
+    const accountName = text(d.account_name ?? d.accountName ?? d.account?.name, 160);
+    const updated = await this.prisma.withdrawChannel.update({ where: { id }, data: { isVerified: true, ...(accountName ? { name: accountName } : {}) }, include: USAGE });
+    return { status: 200, data: updated, message: accountName ? `Verified: ${accountName}` : 'Bank account verified' };
   }
 }

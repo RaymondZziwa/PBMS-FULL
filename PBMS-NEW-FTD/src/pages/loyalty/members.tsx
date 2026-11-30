@@ -92,7 +92,7 @@ const ClubMembers = () => {
       />
       <Card>
         <div className="flex flex-col gap-3 border-b border-line p-3 sm:p-4">
-          <SearchBox value={search} onChange={setSearch} placeholder="Name, phone, card number or NIN" label="Search members" className="sm:max-w-md" />
+          <SearchBox value={search} onChange={setSearch} placeholder="Name, phone, member no., card or ID number" label="Search members" className="sm:max-w-md" />
           <div role="tablist" aria-label="Member status" className="-mx-1 flex gap-1 overflow-x-auto px-1">
             {TABS.map((t) => {
               const n = t.value ? data?.counts[t.value] : undefined;
@@ -124,7 +124,7 @@ const ClubMembers = () => {
                         <StatusBadge status={m.status} />
                       </span>
                       <span className="block truncate text-xs text-brand-muted">
-                        {[m.cardNumber, fmtPhone(m.phone1), m.email, m.district ?? m.country].filter(Boolean).join(" · ")}
+                        {[m.memberNumber ? `No. ${m.memberNumber}` : null, m.cardNumber, fmtPhone(m.phone1), m.email, m.district ?? m.country].filter(Boolean).join(" · ")}
                       </span>
                     </span>
                     <span className="hidden flex-none text-xs text-brand-muted sm:block">Applied {new Date(m.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</span>
@@ -158,7 +158,7 @@ const ClubMembers = () => {
         onClose={() => setCreated(null)}
         size="sm"
         title="Member added"
-        description={created ? `${created.member.name} · ${created.member.cardNumber ?? ""}` : undefined}
+        description={created ? `${created.member.name} · No. ${created.member.memberNumber ?? "—"} · ${created.member.cardNumber ?? ""}` : undefined}
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreated(null)}>Done</Button>

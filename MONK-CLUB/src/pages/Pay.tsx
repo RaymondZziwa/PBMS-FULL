@@ -12,7 +12,7 @@ import { normalisePhone } from "../lib/validate";
 const POLL_MS = 4000;
 const GIVE_UP_MS = 3 * 60_000;
 
-/** Pay the registration fee by mobile money (MarzPay) to activate the account. */
+/** Pay for the initial Monk Package by mobile money (MarzPay) to activate the account. */
 const Pay = () => {
   const { member, refresh } = useAuth();
   const nav = useNavigate();
@@ -72,8 +72,8 @@ const Pay = () => {
   if (!member) return null;
   if (member.status === "ACTIVE" && payment?.status !== "SUCCESSFUL") {
     return (
-      <AppShell title="Registration fee">
-        <Alert tone="success" title="Your membership is active">The registration fee has been paid.</Alert>
+      <AppShell title="Initial Monk Package">
+        <Alert tone="success" title="Your membership is active">Your initial Monk Package has been paid for.</Alert>
       </AppShell>
     );
   }
@@ -86,17 +86,32 @@ const Pay = () => {
             <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-good dark:bg-green-950"><FiCheckCircle className="h-8 w-8" aria-hidden="true" /></span>
             <h1 className="m-0 mt-4 font-display text-2xl font-semibold">Payment received</h1>
             <p className="m-0 mt-2 text-ink-muted">Welcome to Amatugunda Monk Club! Your membership is now active.</p>
+            <dl className="mt-5 divide-y divide-line rounded-xl border border-line text-left text-sm" aria-label="Receipt">
+              {[
+                ["Member number", member.memberNumber ? String(member.memberNumber) : "—"],
+                ["Name", `${member.title} ${member.name}`],
+                ["For", "Initial Monk Package"],
+                ["Amount", ugx(payment.baseAmount)],
+                ["Service charge", ugx(payment.marzFee + payment.serviceFee)],
+                ["Total paid", ugx(payment.totalCharged)],
+                ["Paid from", fmtPhone(payment.phone)],
+                ["Date", dateTime(payment.completedAt ?? payment.createdAt)],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-3 px-4 py-2.5"><dt className="text-ink-muted">{k}</dt><dd className="m-0 text-right font-medium tabular-nums">{v}</dd></div>
+              ))}
+            </dl>
             <Button size="lg" block className="mt-6" onClick={() => nav("/", { replace: true })}>See my membership card</Button>
           </div>
         ) : (
           <>
-            <h1 className="m-0 font-display text-2xl font-semibold sm:text-3xl">Activate your membership</h1>
-            <p className="m-0 mt-2 text-ink-muted">Your application was approved. Pay the one-time registration fee by mobile money to activate your account.</p>
+            <h1 className="m-0 font-display text-2xl font-semibold sm:text-3xl">Pay for your initial Monk Package</h1>
+            <p className="m-0 mt-2 text-ink-muted">Your application was approved. Pay for your initial Monk Package by mobile money to activate your account.</p>
 
             {c && (
               <dl className="card mt-6 divide-y divide-line">
                 {[
-                  ["Registration fee", ugx(c.base)],
+                  ...(member.memberNumber ? [["Member number", String(member.memberNumber)]] : []),
+                  ["Initial Monk Package", ugx(c.base)],
                   // Mobile money (3%) and service charges are shown as one line.
                   ["Service charge", ugx(c.marzFee + c.serviceFee)],
                 ].map(([k, v]) => (

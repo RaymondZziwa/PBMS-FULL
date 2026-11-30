@@ -212,6 +212,17 @@ export class ClubAdminController {
     return this.members.list(q);
   }
 
+  /** Suggested number for the next member (highest so far + 1). */
+  @Get('members/next-number')
+  nextMemberNumber() {
+    return this.members.nextMemberNumber();
+  }
+
+  @Patch('members/:id/member-number')
+  setMemberNumber(@Param('id', ParseIntPipe) id: number, @Body('memberNumber') memberNumber: unknown) {
+    return this.members.setMemberNumber(id, memberNumber);
+  }
+
   /** Add an existing member directly (approved at once). */
   @Post('members')
   @UseInterceptors(FileFieldsInterceptor([{ name: 'photo', maxCount: 1 }, { name: 'attachments', maxCount: MAX_ATTACHMENTS }], clubUpload))
@@ -252,8 +263,8 @@ export class ClubAdminController {
 
   @Post('members/:id/approve')
   @HttpCode(200)
-  approve(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser) {
-    return this.members.approve(id, user.id);
+  approve(@Param('id', ParseIntPipe) id: number, @Body('memberNumber') memberNumber: unknown, @CurrentUser() user: AuthenticatedUser) {
+    return this.members.approve(id, user.id, memberNumber);
   }
 
   @Post('members/:id/reject')

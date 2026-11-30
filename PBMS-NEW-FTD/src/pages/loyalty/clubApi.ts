@@ -13,7 +13,7 @@ export type Member = {
   firstName: string;
   otherName?: string | null;
   name: string;
-  idType: "NATIONAL_ID" | "PASSPORT";
+  idType: "NATIONAL_ID" | "PASSPORT" | "OTHER";
   idNumber: string;
   country: string;
   district?: string | null;
@@ -28,6 +28,9 @@ export type Member = {
   status: MemberStatus;
   statusNote?: string | null;
   cardNumber?: string | null;
+  /** Club member number (111, 112…), given by staff at approval. */
+  memberNumber?: number | null;
+  idTypeOther?: string | null;
   /** Bumped by "Reissue card"; older QR codes stop working. */
   cardVersion?: number;
   /** How often the card's QR code was checked, and when last. */
@@ -43,7 +46,7 @@ export type Member = {
   payments?: Payment[];
 };
 
-export type MemberRow = Pick<Member, "id" | "title" | "name" | "phone1" | "email" | "district" | "country" | "status" | "cardNumber" | "photoUrl" | "createdAt"> & { activatedAt?: string | null };
+export type MemberRow = Pick<Member, "id" | "title" | "name" | "phone1" | "email" | "district" | "country" | "status" | "cardNumber" | "memberNumber" | "photoUrl" | "createdAt"> & { activatedAt?: string | null };
 
 export type Payment = {
   id: number;
@@ -74,6 +77,8 @@ export type Tracker = {
 export const CLUB = {
   members: "/api/club/admin/members",
   member: (id: number | string) => `/api/club/admin/members/${id}`,
+  nextNumber: "/api/club/admin/members/next-number",
+  memberNumber: (id: number | string) => `/api/club/admin/members/${id}/member-number`,
   action: (id: number | string, a: string) => `/api/club/admin/members/${id}/${a}`,
   tracker: (id: number | string, year: number) => `/api/club/admin/members/${id}/tracker?year=${year}`,
   saveTracker: (id: number | string) => `/api/club/admin/members/${id}/tracker`,
@@ -138,9 +143,9 @@ export const STATUS: Record<MemberStatus, { label: string; cls: string; hint: st
 };
 
 export const TRACKER_TONE: Record<TrackerStatus, { label: string; cls: string }> = {
-  ACTIVE: { label: "Active", cls: "bg-[#1B7A3D] text-white" },
-  DEFECTIVE: { label: "Defective", cls: "bg-[#C0362C] text-white" },
-  DEFAULT: { label: "Default", cls: "bg-subtle text-brand-muted" },
+  ACTIVE: { label: "Scored", cls: "bg-[#1B7A3D] text-white" },
+  DEFECTIVE: { label: "Default", cls: "bg-[#C0362C] text-white" },
+  DEFAULT: { label: "Open", cls: "bg-subtle text-brand-muted" },
 };
 
 /** Same rule as the API (club.constants.ts monthStatus). */

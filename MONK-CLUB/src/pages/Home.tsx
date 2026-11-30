@@ -25,11 +25,11 @@ const Home = () => {
         <div className="space-y-3">
           {member.status === "AWAITING_PAYMENT" && (
             <Alert tone="warning" title="One step left">
-              Pay the registration fee to activate your membership. <Link to="/pay" className="font-semibold text-inherit underline">Pay now</Link>
+              Pay for your initial Monk Package to activate your membership. <Link to="/pay" className="font-semibold text-inherit underline">Pay now</Link>
             </Alert>
           )}
           {[
-            { to: "/shop", icon: FiShoppingBag, title: "Shop", text: "Prof Bioresearch products at the club price" },
+            { to: "/shop", icon: FiShoppingBag, title: "Monk Shop", text: "Prof Bioresearch products at the club price" },
             { to: "/leaderboard", icon: FiAward, title: "Leaderboard", text: "See where you rank this month and all time" },
             { to: "/tracker", icon: FiBarChart2, title: "Performance tracker", text: "Your monthly supplies and status" },
             { to: "/orders", icon: FiPackage, title: "My orders", text: "Follow your orders and payments" },

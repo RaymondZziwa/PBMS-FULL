@@ -1,59 +1,71 @@
-import { Controller, Get, Post, Body, Param } from '@nestjs/common';
-import { WithdrawToBankDto } from './dtos/transferToBank.dto';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
 import { TransactionService } from './transactions.service';
-import { MobileMoneyPaymentDto } from './dtos/sendMomo.dto';
-import { Public, RequirePermissions } from 'src/auth/decorators';
+import { CurrentUser, Public, RequirePermissions } from 'src/auth/decorators';
 import { PERMISSIONS } from 'src/auth/permissions';
+import type { AuthenticatedUser } from 'src/auth/permissions';
 
 @Controller('api/transactions')
 @RequirePermissions(PERMISSIONS.FINANCE)
 export class TransactionsController {
-  constructor(private readonly transactionService: TransactionService) {}
+  constructor(private readonly transactions: TransactionService) {}
 
-  //Withdraw to Bank
-  @Post('withdraw')
-  withdrawToBank(@Body() data: WithdrawToBankDto) {
-    return this.transactionService.withdraw(data);
-  }
-
-  //check transfer status, the id is the reference id of the transfer transaction
-  @Get('transfer-status/:id')
-  checkTransferStatus(@Param() id: string) {
-    console.log('Data received in controller:', id);
-  }
-
-  //get all transactions
+  /** Every MarzPay transaction. Filters: status (or OPEN), purpose, direction, from, to, search, page. */
   @Get('all')
-  findAllTransactions() {
-    return this.transactionService.allTransactions();
+  list(@Query() q: Record<string, string | undefined>) {
+    return this.transactions.list(q);
   }
 
-  //Transaction status callback endpoint for marz to call and update the transaction status in the database
-  @Public()
-  @Post('marz-callback')
-  marzCallback(@Body() data: any) {
-    console.log('Marz callback data received:', data);
-    return this.transactionService.marzCallback(data);
+  @Get('marz-balance')
+  marzBalance() {
+    return this.transactions.marzBalance();
   }
 
-  //check transfer status, the id is the reference id of the transfer transaction
+  @Get('details/:id')
+  one(@Param('id', ParseIntPipe) id: number) {
+    return this.transactions.one(id);
+  }
+
+  @Post(':id/refresh')
+  refresh(@Param('id', ParseIntPipe) id: number) {
+    return this.transactions.refresh(id);
+  }
+
+  /** Wallet → verified bank account or mobile money channel. */
+  @Post('withdraw')
+  withdraw(@Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.transactions.withdraw(body, user.id);
+  }
+
+  /** Wallet → any mobile money number. */
+  @Post('send-mobile-money')
+  sendMoney(@Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.transactions.sendMoney(body, user.id);
+  }
+
+  /** Wallet → electricity or water bill for a saved, verified meter. */
+  @RequirePermissions(PERMISSIONS.FINANCE, PERMISSIONS.EXPENSES)
+  @Post('pay-bill')
+  payBill(@Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.transactions.payBill(body, user.id);
+  }
+
+  @Get('bank-transfer-status/:reference')
+  bankTransferStatus(@Param('reference') reference: string) {
+    return this.transactions.checkBankTransferStatus(reference);
+  }
+
+  /** The POS waiting screen polls this for mobile money sales. */
   @RequirePermissions(PERMISSIONS.FINANCE, PERMISSIONS.SALES, PERMISSIONS.EXHIBITION)
   @Get('payment-status/:reference')
-  checkPaymentStatus(@Param() reference: { reference: string }) {
-    //console.log('Data received in controller:', reference);
-    return this.transactionService.checkPaymentStatus(reference);
+  paymentStatus(@Param('reference') reference: string) {
+    return this.transactions.checkPaymentStatus(reference);
   }
 
-  //check bank transfer status, the id is the reference id of the transfer transaction
-  @Get('bank-transfer-status/:reference')
-  checkBankTransferStatus(@Param() reference: { reference: string }) {
-    //console.log('Data received in controller:', reference);
-    return this.transactionService.checkPaymentStatus(reference);
-  }
-
-  @Post('send-mobile-money')
-  sendMoneyToPersonViaMomo(@Body() data: MobileMoneyPaymentDto) {
-    console.log(data)
-    return this.transactionService.sendMoneyToPersonViaMomo(data);
+  /** Older MarzPay callback URL; same as POST /api/payments/marzpay/callback. */
+  @Public()
+  @Post('marz-callback')
+  @HttpCode(HttpStatus.OK)
+  marzCallback(@Body() body: Record<string, unknown>) {
+    return this.transactions.marzCallback(body);
   }
 }

@@ -6,34 +6,70 @@ export interface IChannel {
   bank: string | null;
   accountNumber: string | null;
   isVerified: boolean;
+  /** Payouts that used this channel (it can't be deleted once used). */
+  _count?: { WithdrawHistory: number; TransactionHistory: number };
   createdAt: string | Date;
   updatedAt: string | Date;
-//   // Optional relations if needed
-//   Wallet?: IWallet[];
-//   WithdrawHistory?: IWithdrawHistory[];
 }
 
 export interface ISupportedBanks {
-    code: string;
-    name: string;
-    aliases: string[];
+  code?: string;
+  name: string;
+  aliases?: string[];
 }
 
 export interface IWallet {
   id: number;
   name: string;
   purpose?: string | null;
-  balance: number;
+  /** Decimal from the API (may arrive as text). */
+  balance: number | string;
   createdAt: string;
   isForSales: boolean;
   isForTickets: boolean;
+  isForClub?: boolean;
   canBeDeleted: boolean;
   updatedAt: string;
-
-//   Withdraw?: Withdraw[];
-//   Event?: Event[];
 }
 
+export type MarzStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+export type MarzPurpose = 'POS_SALE' | 'CLUB_REGISTRATION' | 'CLUB_ORDER' | 'WITHDRAWAL' | 'SEND_MONEY' | 'CLUB_PAYOUT' | 'BILL_PAYMENT';
+
+/** One MarzPay transaction (money in or out), from Finance → Transactions. */
+export interface IMarzTransaction {
+  id: number;
+  direction: 'IN' | 'OUT';
+  kind: 'COLLECTION' | 'SEND_MONEY' | 'BANK_TRANSFER' | 'BILL_PAYMENT';
+  purpose: MarzPurpose;
+  reference: string;
+  marzId: string | null;
+  providerTransactionId: string | null;
+  amount: number;
+  charge: number | null;
+  currency: string;
+  status: MarzStatus;
+  phone: string | null;
+  provider: string | null;
+  bankName: string | null;
+  accountNumber: string | null;
+  accountName: string | null;
+  description: string | null;
+  counterparty: string | null;
+  failureReason: string | null;
+  walletId: number | null;
+  channelId: number | null;
+  saleId: number | null;
+  clubPaymentId: number | null;
+  initiatedBy: string | null;
+  settled: boolean;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lastResponse?: unknown;
+  callbackPayload?: unknown;
+}
+
+/** @deprecated the old POS-only transaction list; use IMarzTransaction. */
 export interface ITransaction {
   id: number;
   salePaymentId: number;
@@ -41,28 +77,16 @@ export interface ITransaction {
   transaction_reference: string;
   provider_transaction_id?: string;
   amount: string | number;
-  amount_formatted?: string;
   currency: string;
   payment_method: string;
   provider: string;
-  provider_mode?: string;
   phone_number: string;
   status: 'COMPLETED' | 'FAILED' | 'PENDING' | 'PROCESSING';
-  event_type?: string | null;
   description: string;
-  notes?: string;
   cashierId: number;
-  webhook_received_at: string;
-  webhook_payload?: unknown;
-  transaction_initiated_at: string;
-  transaction_completed_at?: string | null;
   created_at: string;
   updated_at: string;
-  employee: {
-    id: number;
-    firstName: string;
-    lastName: string;
-  };
+  employee: { id: number; firstName: string; lastName: string };
 }
 
 export interface IClientAccount {

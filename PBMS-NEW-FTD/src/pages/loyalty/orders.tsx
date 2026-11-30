@@ -80,7 +80,7 @@ const ClubOrders = () => {
 
   return (
     <div className="mx-auto max-w-6xl font-inter">
-      <PageHeader title="Club orders" description="Orders placed by members in the Amatugunda Monk Club shop." />
+      <PageHeader title="Club orders" description="Orders placed by members in the Monk Shop." />
 
       <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile label="New" value={c.PLACED ?? 0} />

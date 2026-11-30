@@ -1,29 +1,20 @@
-import {
-  Controller,
-  Post,
-  Body,
-  HttpCode,
-  HttpStatus,
-  Param,
-} from '@nestjs/common';
-import { MarzPayService } from './marzpay.service';
-import { Public, RequirePermissions } from 'src/auth/decorators';
-import { PERMISSIONS } from 'src/auth/permissions';
+import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Public } from 'src/auth/decorators';
+import { MarzSettlementService } from './marz/marz-settlement.service';
 
+/**
+ * MarzPay reports finished transactions here. Set MARZ_CALLBACK_URL to
+ * https://<your api>/api/payments/marzpay/callback (the older
+ * /api/transactions/marz-callback works too).
+ */
 @Controller('api/payments/marzpay')
-@RequirePermissions(PERMISSIONS.SALES, PERMISSIONS.FINANCE, PERMISSIONS.EXHIBITION)
 export class MarzPayController {
-  constructor(private readonly marzPayService: MarzPayService) {}
+  constructor(private readonly settlement: MarzSettlementService) {}
 
   @Public()
   @Post('callback')
   @HttpCode(HttpStatus.OK)
-  async handleCallback(@Body() callbackData: any) {
-    return this.marzPayService.processCallback(callbackData);
-  }
-
-  @Post('check-status/:reference')
-  async checkTransactionStatus(@Param('reference') reference: string) {
-    return this.marzPayService.checkTransactionStatus(reference);
+  async callback(@Body() body: Record<string, unknown>) {
+    return this.settlement.handleCallback(body);
   }
 }

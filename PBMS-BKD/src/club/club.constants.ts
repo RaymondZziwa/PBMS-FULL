@@ -1,7 +1,10 @@
 import { randomInt } from 'crypto';
 
 export const CLUB_TITLES = ['Hon', 'Dr', 'Prof', 'Mr', 'Mrs', 'Ms'] as const;
-export const CLUB_ID_TYPES = ['NATIONAL_ID', 'PASSPORT'] as const;
+export const CLUB_ID_TYPES = ['NATIONAL_ID', 'PASSPORT', 'OTHER'] as const;
+
+/** Member numbers start here (the first member is 111). */
+export const FIRST_MEMBER_NUMBER = 111;
 export const MAX_NEXT_OF_KIN = 4;
 export const MAX_ATTACHMENTS = 6;
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;

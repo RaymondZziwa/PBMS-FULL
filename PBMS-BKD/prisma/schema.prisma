@@ -1358,7 +1358,9 @@ model ClubMember {
   surname            String           @db.VarChar(80)
   firstName          String           @db.VarChar(80)
   otherName          String?          @db.VarChar(80)
-  idType             String           @db.VarChar(20) // NATIONAL_ID | PASSPORT
+  idType             String           @db.VarChar(20) // NATIONAL_ID | PASSPORT | OTHER
+  /// The document's name when idType is OTHER (e.g. driving permit).
+  idTypeOther        String?          @db.VarChar(80)
   idNumber           String           @unique @db.VarChar(40)
   country            String           @db.VarChar(60)
   district           String?          @db.VarChar(80)
@@ -1374,6 +1376,8 @@ model ClubMember {
   status             ClubMemberStatus @default(PENDING)
   statusNote         String?          @db.Text
   cardNumber         String?          @unique @db.VarChar(20)
+  /// The club's own member number (111, 112, 113…), given by staff at approval.
+  memberNumber       Int?             @unique
   /// Bumped by "Reissue card": older QR codes for this card stop working.
   cardVersion        Int              @default(1)
   /// Last time the card's QR code was checked, and how often.
@@ -1576,4 +1580,65 @@ model ClubOrderItem {
 
   @@index([orderId])
   @@map("club_order_items")
+}
+
+/// Every MarzPay transaction in one place: money collected (POS mobile money,
+/// club fees and orders) and money sent out (withdrawals, payouts, send money),
+/// successful or not. The domain tables keep their own state; this is the ledger
+/// shown on Finance → Transactions.
+enum MarzTxStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+model MarzTransaction {
+  id                    Int          @id @default(autoincrement())
+  /// IN = collected from someone, OUT = paid out.
+  direction             String       @db.VarChar(3)
+  /// COLLECTION | SEND_MONEY | BANK_TRANSFER
+  kind                  String       @db.VarChar(20)
+  /// POS_SALE | CLUB_REGISTRATION | CLUB_ORDER | WITHDRAWAL | SEND_MONEY | CLUB_PAYOUT
+  purpose               String       @db.VarChar(30)
+  /// Our reference (sent to MarzPay); unique.
+  reference             String       @unique @db.VarChar(64)
+  /// MarzPay's id for it: transaction uuid, or the bank-transfer reference.
+  marzId                String?      @unique @db.VarChar(120)
+  providerTransactionId String?      @db.VarChar(120)
+  amount                Decimal      @db.Decimal(12, 2)
+  charge                Decimal?     @db.Decimal(12, 2)
+  currency              String       @default("UGX") @db.VarChar(5)
+  status                MarzTxStatus @default(PENDING)
+  phone                 String?      @db.VarChar(20)
+  provider              String?      @db.VarChar(30)
+  bankName              String?      @db.VarChar(120)
+  accountNumber         String?      @db.VarChar(60)
+  accountName           String?      @db.VarChar(160)
+  description           String?      @db.VarChar(255)
+  /// Who it was with: customer, member or recipient name.
+  counterparty          String?      @db.VarChar(200)
+  failureReason         String?      @db.VarChar(255)
+  walletId              Int?
+  channelId             Int?
+  saleId                Int?
+  clubPaymentId         Int?
+  withdrawHistoryId     Int?
+  /// Employee who started it (null for member-initiated club payments).
+  initiatedById         Int?
+  /// Set once the sale / wallet / order has been updated for the final status.
+  settled               Boolean      @default(false)
+  lastResponse          Json?
+  callbackPayload       Json?
+  completedAt           DateTime?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  @@index([status, createdAt])
+  @@index([purpose, createdAt])
+  @@index([direction, createdAt])
+  @@index([saleId])
+  @@index([createdAt])
+  @@map("marz_transactions")
 }

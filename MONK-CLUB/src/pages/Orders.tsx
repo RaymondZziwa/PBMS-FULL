@@ -77,7 +77,7 @@ const Orders = () => {
         <div className="card mx-auto flex max-w-md flex-col items-center p-10 text-center">
           <FiPackage className="h-10 w-10 text-ink-muted" aria-hidden="true" />
           <p className="m-0 mt-3 text-lg font-semibold">No orders yet</p>
-          <Link to="/shop" className="mt-5 inline-flex h-11 items-center rounded-xl bg-brand px-5 font-semibold text-white no-underline">Go to the shop</Link>
+          <Link to="/shop" className="mt-5 inline-flex h-11 items-center rounded-xl bg-brand px-5 font-semibold text-white no-underline">Go to the Monk Shop</Link>
         </div>
       ) : (
         <ul className="m-0 list-none space-y-3 p-0">

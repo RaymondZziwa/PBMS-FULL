@@ -285,7 +285,7 @@ const ClubTracker = () => {
                   <th scope="row" className="sticky left-0 z-10 bg-surface-2 px-3 py-2.5 text-left">Total</th>
                   {totals.map((t, j) => <td key={j} className="border-l border-line px-3 py-2.5 tabular-nums">{t.toLocaleString("en-US")}</td>)}
                   <td className="border-l border-line px-3 py-2.5 text-xs font-normal text-brand-muted">
-                    {live.filter((s) => s === "ACTIVE").length} active · {live.filter((s) => s === "DEFECTIVE").length} defective
+                    {live.filter((s) => s === "ACTIVE").length} scored · {live.filter((s) => s === "DEFECTIVE").length} default
                   </td>
                 </tr>
               </tfoot>
@@ -294,7 +294,7 @@ const ClubTracker = () => {
 
           <div className="sticky bottom-0 z-20 flex flex-wrap items-center gap-3 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur">
             <p className="m-0 min-w-0 flex-1 text-xs text-brand-muted">
-              {error ? <span className="text-sm text-[#C0362C]">{error}</span> : pastYear ? <>{year} is closed. You can view it but not change it.</> : <><FiLock aria-hidden="true" className="mr-1 inline h-3 w-3" />Past months are closed and can't be changed. A month is <b className="text-[#1B7A3D]">active</b> when at least half its lots have a quantity, <b className="text-[#C0362C]">defective</b> when fewer do (or none once the month is over), and <b>default</b> until then.</>}
+              {error ? <span className="text-sm text-[#C0362C]">{error}</span> : pastYear ? <>{year} is closed. You can view it but not change it.</> : <><FiLock aria-hidden="true" className="mr-1 inline h-3 w-3" />Past months are closed and can't be changed. A month is <b className="text-[#1B7A3D]">scored</b> when at least half its lots have a quantity, <b className="text-[#C0362C]">default</b> when fewer do (or none once the month is over), and <b>open</b> until then.</>}
             </p>
             {!pastYear && <><Button variant="secondary" icon={<FiRotateCcw aria-hidden="true" />} disabled={!dirty || saving} onClick={() => saved && fromTracker(saved)}>Discard</Button>
             <Button icon={<FiSave aria-hidden="true" />} loading={saving} disabled={!dirty} onClick={save}>Save {year}</Button></>}

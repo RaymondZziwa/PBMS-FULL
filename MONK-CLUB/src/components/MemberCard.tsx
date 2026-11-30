@@ -1,4 +1,5 @@
 import QRCode from "react-qr-code";
+import { CLUB_TAGLINE } from "../lib/brand";
 import { fileUrl } from "../lib/api";
 import { date, initials } from "../lib/format";
 import type { Member } from "../lib/types";
@@ -25,6 +26,7 @@ const MemberCard = ({ m }: { m: Member }) => {
             <span className="leading-tight">
               <span className="block text-[13px] font-semibold">Amatugunda</span>
               <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-white/75">Monk Club</span>
+              <span className="block text-[10px] italic text-white/70">{CLUB_TAGLINE}</span>
             </span>
           </div>
           <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${active ? "bg-green-400/20 text-green-100" : "bg-white/15 text-white/80"}`}>{active ? "Active" : "Not active"}</span>
@@ -36,7 +38,10 @@ const MemberCard = ({ m }: { m: Member }) => {
           <div className="min-w-0 flex-1">
             <p className="m-0 truncate text-base font-semibold leading-tight sm:text-lg">{m.title} {m.name}</p>
             <p className="m-0 mt-1 font-mono text-sm tracking-[0.12em] text-white/90 sm:text-base">{m.cardNumber ?? "PBMC-••-••••••"}</p>
-            <p className="m-0 mt-0.5 text-[11px] text-white/65">Member since {date(m.activatedAt ?? m.approvedAt)}</p>
+            <p className="m-0 mt-0.5 text-[11px] text-white/65">
+              {m.memberNumber ? <><span className="font-semibold text-white/90">Member no. {m.memberNumber}</span> · </> : null}
+              Since {date(m.activatedAt ?? m.approvedAt)}
+            </p>
           </div>
           {m.cardCode && (
             <div className="flex-none rounded-lg bg-white p-1.5" title="Scan to check this card">

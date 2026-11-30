@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { apiRequest } from "../../libs/apiConfig";
 import Button from "../../ui/Button";
 import Modal from "../../ui/Modal";
+import { TextField } from "../../ui/Field";
 import { useConfirm } from "../../ui/ConfirmDialog";
 import { Card, EmptyState, SkeletonRows } from "../../ui/Page";
 import { CLUB, fmtPhone, openAttachment, STATUS, type Member } from "./clubApi";
@@ -34,6 +35,7 @@ const ClubMemberDetail = () => {
   const [reason, setReason] = useState<{ action: "reject" | "suspend" | "deactivate"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [creds, setCreds] = useState<Credentials | null>(null);
+  const [numberDialog, setNumberDialog] = useState<{ mode: "approve" | "set"; value: string; suggested: number | null; error?: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,17 +57,41 @@ const ClubMemberDetail = () => {
 
   const signIn = m.email ?? fmtPhone(m.phone1);
 
-  const approve = () =>
-    confirm({
-      title: `Approve ${m.name}?`,
-      message: "They get a card number and a temporary password by email or SMS, then pay the registration fee in the app to activate.",
-      confirmLabel: "Approve",
-      onConfirm: async () => {
-        const r = await apiRequest<{ data: { member: Member; temporaryPassword: string; notified: { channel: string; sent: boolean } } }>(CLUB.action(m.id, "approve"), "POST");
+  /** Approving (or numbering an existing member) needs a member number: suggest the next one. */
+  const openNumber = async (mode: "approve" | "set") => {
+    setNumberDialog({ mode, value: m.memberNumber ? String(m.memberNumber) : "", suggested: null });
+    try {
+      const r = await apiRequest<{ data: { next: number } }>(CLUB.nextNumber);
+      setNumberDialog((d) => (d && !d.value ? { ...d, value: String(r.data.next), suggested: r.data.next } : d ? { ...d, suggested: r.data.next } : d));
+    } catch {
+      /* staff can type it */
+    }
+  };
+  const approve = () => void openNumber("approve");
+
+  const saveNumber = async () => {
+    if (!numberDialog) return;
+    const n = Number(numberDialog.value);
+    if (!numberDialog.value.trim() || !Number.isInteger(n) || n < 1) return setNumberDialog({ ...numberDialog, error: "Enter the member number (e.g. 111)." });
+    setBusy(true);
+    try {
+      if (numberDialog.mode === "approve") {
+        const r = await apiRequest<{ data: { member: Member; temporaryPassword: string; notified: { channel: string; sent: boolean } } }>(CLUB.action(m.id, "approve"), "POST", { memberNumber: n });
         setM({ ...m, ...r.data.member });
-        setCreds({ title: "Application approved", password: r.data.temporaryPassword, notified: r.data.notified, signIn });
-      },
-    });
+        setNumberDialog(null);
+        setCreds({ title: `Approved as member no. ${n}`, password: r.data.temporaryPassword, notified: r.data.notified, signIn });
+      } else {
+        const r = await apiRequest<{ data: Member }>(CLUB.memberNumber(m.id), "PATCH", { memberNumber: n });
+        setM({ ...m, ...r.data });
+        setNumberDialog(null);
+      }
+    } catch (e) {
+      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      if (msg) setNumberDialog((d) => (d ? { ...d, error: msg } : d));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const resetPassword = () =>
     confirm({
@@ -156,6 +182,7 @@ const ClubMemberDetail = () => {
             <h1 className="m-0 font-display text-2xl font-semibold text-brand-ink">{m.title} {m.name}</h1>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-brand-muted">
               <StatusBadge status={m.status} />
+              {m.memberNumber && <span className="rounded-md bg-brand px-2 py-0.5 text-[13px] font-semibold text-white">No. {m.memberNumber}</span>}
               {m.cardNumber && <span className="rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[13px] text-brand-ink">{m.cardNumber}</span>}
               <span>{STATUS[m.status].hint}</span>
             </div>
@@ -176,7 +203,7 @@ const ClubMemberDetail = () => {
         <Card className="p-4 sm:p-5">
           <h2 className="m-0 mb-2 text-base font-semibold text-brand-ink">Bio data</h2>
           <dl className="m-0 divide-y divide-line">
-            <Row label={m.idType === "PASSPORT" ? "Passport" : "NIN"}><span className="font-mono">{m.idNumber}</span></Row>
+            <Row label={m.idType === "PASSPORT" ? "Passport" : m.idType === "OTHER" ? (m.idTypeOther ?? "Other ID") : "NIN"}><span className="font-mono">{m.idNumber}</span></Row>
             <Row label="Profession">{m.profession}</Row>
             <Row label="Telephone">{[fmtPhone(m.phone1), m.phone2 && fmtPhone(m.phone2)].filter(Boolean).join(" · ")}</Row>
             <Row label="Email">{m.email}</Row>
@@ -188,6 +215,12 @@ const ClubMemberDetail = () => {
         <Card className="p-4 sm:p-5">
           <h2 className="m-0 mb-2 text-base font-semibold text-brand-ink">Membership</h2>
           <dl className="m-0 divide-y divide-line">
+            <Row label="Member number">
+              {m.memberNumber ? <span className="font-semibold">{m.memberNumber}</span> : <span className="text-brand-muted">Not given yet</span>}
+              {m.status !== "PENDING" && m.status !== "REJECTED" && (
+                <button type="button" onClick={() => void openNumber("set")} className="ml-2 text-sm font-medium text-brand-text hover:underline">{m.memberNumber ? "Change" : "Give a number"}</button>
+              )}
+            </Row>
             <Row label="Applied">{date(m.createdAt)}</Row>
             <Row label="Approved">{date(m.approvedAt)}</Row>
             <Row label="Activated">{date(m.activatedAt)}</Row>
@@ -254,7 +287,7 @@ const ClubMemberDetail = () => {
                   {m.payments.map((p) => (
                     <tr key={p.id} className="border-b border-line last:border-0">
                       <td className="py-2 pr-3 text-ink-soft">{date(p.createdAt)}</td>
-                      <td className="py-2 pr-3 text-ink-soft">{p.purpose === "REGISTRATION" ? "Registration fee" : p.purpose}</td>
+                      <td className="py-2 pr-3 text-ink-soft">{p.purpose === "REGISTRATION" ? "Initial Monk Package" : p.purpose === "ORDER" ? "Monk Shop order" : p.purpose}</td>
                       <td className="py-2 pr-3 text-ink-soft">{fmtPhone(p.phone)}</td>
                       <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums text-ink-soft">{money(Number(p.totalCharged))}</td>
                       <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums text-brand-ink">{money(Number(p.baseAmount))}</td>
@@ -314,6 +347,35 @@ const ClubMemberDetail = () => {
           </div>
           <p className="m-0 text-xs text-brand-muted">This password is shown only now. The member must change it when they first sign in.</p>
         </dl>
+      </Modal>
+      <Modal
+        open={!!numberDialog}
+        onClose={() => setNumberDialog(null)}
+        locked={busy}
+        size="sm"
+        title={numberDialog?.mode === "approve" ? `Approve ${m.name}` : "Member number"}
+        description={numberDialog?.mode === "approve" ? "Give them their member number. They then get a card and a temporary password by email or SMS, and pay for their initial Monk Package in the app." : "Each member has their own number."}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setNumberDialog(null)} disabled={busy}>Cancel</Button>
+            <Button onClick={() => void saveNumber()} loading={busy} icon={numberDialog?.mode === "approve" ? <FiCheck aria-hidden="true" /> : undefined}>{numberDialog?.mode === "approve" ? "Approve" : "Save"}</Button>
+          </>
+        }
+      >
+        {numberDialog && (
+          <form onSubmit={(e) => { e.preventDefault(); void saveNumber(); }} noValidate>
+            <TextField
+              label="Member number"
+              required
+              data-autofocus
+              inputMode="numeric"
+              value={numberDialog.value}
+              onChange={(v) => setNumberDialog({ ...numberDialog, value: v.replace(/\D/g, "").slice(0, 7), error: undefined })}
+              error={numberDialog.error}
+              hint={numberDialog.suggested ? `Next free number: ${numberDialog.suggested}` : undefined}
+            />
+          </form>
+        )}
       </Modal>
     </div>
   );

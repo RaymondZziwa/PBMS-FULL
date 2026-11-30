@@ -9,6 +9,7 @@ import {
   UpdateExhibitionSaleDto,
 } from 'src/dto/pos.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { paymentStatusFor } from 'src/sales/paymentStatus';
 
 @Injectable()
 export class ExhibitionSalesService {
@@ -68,7 +69,7 @@ export class ExhibitionSalesService {
           client: { connect: { id: customerId } },
           employee: { connect: { id: Number(servedBy) } },
           exhibitionStore: { connect: { id: storeId } },
-          status,
+          status: paymentStatusFor(total, balance),
           total,
           balance,
           paymentMethods: JSON.parse(JSON.stringify(paymentMethods)),

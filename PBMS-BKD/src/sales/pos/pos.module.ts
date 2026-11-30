@@ -1,12 +1,10 @@
 import { Module } from '@nestjs/common';
 import { SalesController } from './pos.controller';
 import { SalesService } from './pos.service';
-import { ConfigService } from '@nestjs/config';
-import { HttpModule } from '@nestjs/axios';
 
+/** POS sales. Mobile money goes through MarzModule (global). */
 @Module({
-  imports: [HttpModule],
   controllers: [SalesController],
-  providers: [SalesService, ConfigService],
+  providers: [SalesService],
 })
 export class PosModule {}

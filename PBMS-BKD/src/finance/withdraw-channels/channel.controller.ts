@@ -1,15 +1,5 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Body,
-  Patch,
-  Param,
-  Delete,
-} from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post } from '@nestjs/common';
 import { ChannelService } from './channel.service';
-import { CreateChannelDto, UpdateChannelDto } from './dto';
-import { ValidateBankAccountDto } from './dto/validateBankAccount.dto';
 import { RequirePermissions } from 'src/auth/decorators';
 import { PERMISSIONS } from 'src/auth/permissions';
 
@@ -19,49 +9,43 @@ export class ChannelController {
   constructor(private readonly channelService: ChannelService) {}
 
   @Post('create')
-  create(@Body() createChannelDto: CreateChannelDto) {
-    return this.channelService.create(createChannelDto);
+  create(@Body() body: Record<string, unknown>) {
+    return this.channelService.create(body);
   }
 
+  @RequirePermissions(PERMISSIONS.FINANCE, PERMISSIONS.LOYALTY)
   @Get('all')
   findAll() {
     return this.channelService.findAll();
   }
 
   @Patch('modify/:id')
-  update(@Param('id') id: string, @Body() updateChannelDto: UpdateChannelDto) {
-    return this.channelService.update(parseInt(id), updateChannelDto);
+  update(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>) {
+    return this.channelService.update(id, body);
   }
 
   @Delete('delete/:id')
-  remove(@Param('id') id: string) {
-    return this.channelService.remove(parseInt(id));
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.channelService.remove(id);
   }
 
-  //validate bank account details
   @Get('bank-account/validation/:id')
   validateBankAccount(@Param('id') id: string) {
     return this.channelService.validateBankAccountDetails(id);
   }
 
-  //get supported banks
   @Get('supported-banks')
   getSupportedBanks() {
     return this.channelService.getSupportedBanks();
   }
 
-  //send mobile verification code
   @Get(':id/mobile-money/send-code')
-  sendMobileMoneyVerificationCode(@Param('id') id: string) {
-    return this.channelService.sendMobileMoneyVerificationCode(parseInt(id));
+  sendCode(@Param('id', ParseIntPipe) id: number) {
+    return this.channelService.sendMobileMoneyVerificationCode(id);
   }
 
-  //verify mobile money code
   @Post(':id/mobile-money/verify')
-  verifyMobileMoneyCode(@Param('id') id: string, @Body('code') code: string) {
-    return this.channelService.validateMobileMoneyVerificationCode(
-      parseInt(id),
-      code,
-    );
+  verify(@Param('id', ParseIntPipe) id: number, @Body('code') code: string) {
+    return this.channelService.validateMobileMoneyVerificationCode(id, code);
   }
 }

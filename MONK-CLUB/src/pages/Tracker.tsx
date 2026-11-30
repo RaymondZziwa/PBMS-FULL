@@ -6,9 +6,9 @@ import { qty } from "../lib/format";
 import type { Tracker as T, TrackerStatus } from "../lib/types";
 
 export const STATUS: Record<TrackerStatus, { label: string; tone: "good" | "bad" | "neutral" }> = {
-  ACTIVE: { label: "Active", tone: "good" },
-  DEFECTIVE: { label: "Defective", tone: "bad" },
-  DEFAULT: { label: "Default", tone: "neutral" },
+  ACTIVE: { label: "Scored", tone: "good" },
+  DEFECTIVE: { label: "Default", tone: "bad" },
+  DEFAULT: { label: "Open", tone: "neutral" },
 };
 
 /** Read-only view of the member's yearly performance tracker (filled in by Prof Bioresearch). */
@@ -31,7 +31,7 @@ const Tracker = () => {
 
   return (
     <AppShell title="Performance tracker">
-      <p className="-mt-3 mb-5 text-ink-muted">What you supplied each month, lot by lot. Prof Bioresearch records it; a month is <strong className="text-good">active</strong> when most lots have deliveries and <strong className="text-bad">defective</strong> when many are missing.</p>
+      <p className="-mt-3 mb-5 text-ink-muted">What you supplied each month, lot by lot. Prof Bioresearch records it; a month is <strong className="text-good">scored</strong> when most lots have deliveries and <strong className="text-bad">default</strong> when many are missing.</p>
 
       <div role="tablist" aria-label="Year" className="mb-5 flex gap-2 overflow-x-auto pb-1">
         {years.map((y) => (
@@ -49,8 +49,8 @@ const Tracker = () => {
         <div className={loading ? "opacity-60" : ""}>
           <div className="mb-5 grid grid-cols-3 gap-3">
             {[
-              ["Active months", data.summary.active, "text-good"],
-              ["Defective", data.summary.defective, "text-bad"],
+              ["Scored months", data.summary.active, "text-good"],
+              ["Default months", data.summary.defective, "text-bad"],
               ["Total quantity", qty(data.summary.totalQuantity), "text-ink"],
             ].map(([k, v, c]) => (
               <div key={k as string} className="card p-3 sm:p-4">

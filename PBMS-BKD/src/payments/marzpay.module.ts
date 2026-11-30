@@ -1,11 +1,2 @@
-import { Module } from '@nestjs/common';
-import { HttpModule } from '@nestjs/axios';
-import { MarzPayController } from './marzpay.controller';
-import { MarzPayService } from './marzpay.service';
-
-@Module({
-  imports: [HttpModule],
-  controllers: [MarzPayController],
-  providers: [MarzPayService],
-})
-export class MarzPayModule {}
+// Replaced by src/payments/marz (MarzModule). Kept so old imports still resolve.
+export { MarzModule as MarzPayModule } from './marz/marz.module';

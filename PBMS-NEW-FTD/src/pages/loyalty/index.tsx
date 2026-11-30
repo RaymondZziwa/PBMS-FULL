@@ -12,9 +12,9 @@ const money = (n: number) => `UGX ${Math.round(n).toLocaleString("en-US")}`;
 const LINKS = [
   { to: "/loyalty/members", icon: FiUsers, title: "Club members", text: "Approve applications, view and edit profiles, suspend or deactivate accounts." },
   { to: "/loyalty/tracker", icon: FiGrid, title: "Performance tracker", text: "Fill in each member's quantities and receipts per lot, month by month." },
-  { to: "/loyalty/orders", icon: FiShoppingBag, title: "Club orders", text: "Orders from the members' shop: prepare, dispatch, deliver." },
-  { to: "/loyalty/wallet", icon: FiCreditCard, title: "Club wallet", text: "Registration fees and shop payments, and transfers to the company bank." },
-  { to: "/loyalty/settings", icon: FiSettings, title: "Club settings", text: "Member discount in the shop and the store it sells from." },
+  { to: "/loyalty/orders", icon: FiShoppingBag, title: "Club orders", text: "Monk Shop orders: prepare, dispatch, deliver." },
+  { to: "/loyalty/wallet", icon: FiCreditCard, title: "Club wallet", text: "Initial Monk Package and Monk Shop payments, and transfers to the company bank." },
+  { to: "/loyalty/settings", icon: FiSettings, title: "Club settings", text: "Member discount in the Monk Shop and the store it sells from." },
 ];
 
 /** Monk Loyalty Club at a glance. */

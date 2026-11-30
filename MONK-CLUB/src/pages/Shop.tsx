@@ -36,7 +36,7 @@ const Shop = () => {
     <AppShell>
       <div className="mb-4 flex items-end justify-between gap-3">
         <div>
-          <h1 className="m-0 font-display text-2xl font-semibold sm:text-3xl">Shop</h1>
+          <h1 className="m-0 font-display text-2xl font-semibold sm:text-3xl">Monk Shop</h1>
           <p className="m-0 mt-1 text-ink-muted">Prof Bioresearch products, delivered to you.</p>
         </div>
         <Link to="/orders" className="text-sm font-semibold text-brand-text no-underline hover:underline">My orders</Link>

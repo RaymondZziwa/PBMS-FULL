@@ -105,7 +105,7 @@ const ClubWallet = () => {
       <Card className="mb-4">
         <div className="border-b border-line px-4 py-3"><h2 className="m-0 text-[15px] font-semibold text-brand-ink">Payments in</h2></div>
         {!data.payments.rows.length ? (
-          <EmptyState title="No payments yet" message="Registration fees show here as members pay." />
+          <EmptyState title="No payments yet" message="Initial Monk Package payments show here as members pay." />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -188,7 +188,7 @@ const ClubWallet = () => {
           <div className="space-y-4">
             <MoneyField label="Amount" required value={form.amount} onChange={(v) => { setForm({ ...form, amount: v }); setErr(null); }} error={err?.field === "amount" ? err.message : null} />
             <Combobox label="Bank account" required value={form.channelId} onChange={(v) => { setForm({ ...form, channelId: v }); setErr(null); }} options={data.channels.map((c) => ({ value: String(c.id), label: c.name, hint: `${c.bank ?? ""} ${c.accountNumber ?? ""}` }))} error={err?.field === "channelId" ? err.message : null} />
-            <TextField label="Note" value={form.description} onChange={(v) => setForm({ ...form, description: v })} placeholder="e.g. November registration fees" maxLength={200} />
+            <TextField label="Note" value={form.description} onChange={(v) => setForm({ ...form, description: v })} placeholder="e.g. November Monk Package payments" maxLength={200} />
             {err && !err.field && <p role="alert" className="m-0 text-sm text-[#C0362C]">{err.message}</p>}
           </div>
         )}

@@ -16,8 +16,10 @@ Do this in a quiet hour (evening or weekend). Budget 30–45 minutes.
 | `20261124090000_monk_club` | Adds the Monk Loyalty Club tables and a `isForClub` flag on wallets | Safe. New tables only; one new column with a default. |
 | `20261125090000_club_marketplace` | Adds the club shop: settings (discount, store), orders and order items; links club payments to orders | Safe. New tables; one new empty column. |
 | `20261125100000_club_card_signing` | Card version and scan count on club members (signed QR codes) | Safe. Three new columns with defaults. |
+| `20261125120000_fix_sale_payment_status` | Sets each sale's payment status from its balance (fixes paid sales shown as "partially paid") | Safe. Only the `status` label changes; no amounts. |
+| `20261125130000_marz_transactions` | One table listing every MarzPay transaction, filled from existing POS, withdrawal and club payment history | Safe. New table; existing tables are only read. |
 
-No table is dropped and no data is rewritten.
+No table is dropped. The only rewrite is the sale status label above.
 
 ---
 
@@ -131,13 +133,7 @@ CLUB_APP_URL=https://club.your-domain.com
 # Public address of this API, used for MarzPay callbacks
 CLUB_API_PUBLIC_URL=https://pbmsapi.megaerpug.com
 
-# MarzPay (same account as the shop). Already set if the POS takes mobile money.
-MARZ_COLLECTION_BASE_URL=...
-MARZ_AUTH_HEADER=...
-MARZ_TRANSFER_BASE_URL=...
-MARZ_WALLET_SRC=...
-# Optional but recommended: lets the API double-check each payment with MarzPay
-MARZ_COLLECTION_STATUS_URL=https://.../collect-money/{reference}
+# MarzPay is set up once for the whole system: see "MarzPay" below.
 
 # SMS for members without email (same gateway as password resets)
 SMS_URL=...
@@ -157,6 +153,30 @@ CLUB_REGISTRATION_FEE=50000
 CLUB_MARZ_FEE_PERCENT=3
 CLUB_SERVICE_FEE=1000
 ```
+
+**MarzPay** (POS mobile money, club payments, withdrawals, send money):
+
+```bash
+# base64 of "api_key:api_secret" from the MarzPay dashboard (required)
+MARZ_AUTH_HEADER=...
+# Where MarzPay reports finished payments. Must be the public HTTPS address of this API.
+MARZ_CALLBACK_URL=https://pbmsapi.megaerpug.com/api/payments/marzpay/callback
+# Bank transfers are paid from this MarzPay wallet: main (default) or card
+MARZ_WALLET_SRC=main
+# Optional, default https://wallet.wearemarz.com/api/v1
+# MARZ_API_BASE=https://wallet.wearemarz.com/api/v1
+```
+
+The older per-endpoint variables (`MARZ_COLLECTION_BASE_URL`, `MARZ_TRANSFER_BASE_URL`,
+`MARZ_MOMO_PAYMENT_URL`, `MARZ_SUPPORTED_BANKS_URL`, `MARZ_GET_VALIDATE_BANK_ACCOUNT_URL`)
+still work if they're already set; `MARZ_COLLECTION_STATUS_URL` is no longer needed.
+
+In the MarzPay dashboard, **whitelist the server's IP address**: MarzPay refuses
+send-money, bank transfers and balance checks from other addresses.
+
+Every payment is also checked with MarzPay every 3 minutes until it finishes, so
+payments still complete if a callback is missed (or when testing on a laptop
+that MarzPay can't reach).
 
 Members' ID copies are stored in `PBMS-BKD/private/club/` (never served publicly).
 Include that folder in your backups, next to `uploads/`, and keep it out of git.

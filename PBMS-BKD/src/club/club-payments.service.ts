@@ -1,13 +1,13 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { HttpService } from '@nestjs/axios';
 import { ClubMember, ClubPayment, Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import { firstValueFrom } from 'rxjs';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { forgetMember } from './club-auth';
 import { ClubNotifyService } from './club-notify.service';
 import { chargeFor, clubFees, fullName, normalisePhone } from './club.constants';
+import { MarzClient, MarzError, normaliseStatus } from 'src/payments/marz/marz.client';
+import { MarzLedgerService } from 'src/payments/marz/marz-ledger.service';
 
 type MarzCallback = {
   event_type?: string;
@@ -25,11 +25,10 @@ const FAILED = ['failed', 'cancelled', 'canceled', 'rejected', 'expired'];
  * club wallet. A payment is credited once (the `credited` flag is flipped in
  * the same transaction as the wallet update), so a repeated callback can't pay twice.
  *
- * .env (same MarzPay account as the shop):
- *   MARZ_COLLECTION_BASE_URL, MARZ_AUTH_HEADER       collect mobile money
- *   MARZ_TRANSFER_BASE_URL, MARZ_WALLET_SRC          send money to the bank
- *   MARZ_COLLECTION_STATUS_URL (optional)            e.g. https://…/collect-money/{reference}
- *   CLUB_API_PUBLIC_URL                              e.g. https://pbmsapi.megaerpug.com (for callbacks)
+ * MarzPay settings are shared with the rest of PBMS (see src/payments/marz/marz.client.ts).
+ * CLUB_API_PUBLIC_URL (e.g. https://pbmsapi.megaerpug.com) lets MarzPay call us back;
+ * without it, payments are still confirmed by asking MarzPay for their status.
+ * Every payment is also written to the MarzPay ledger (Finance → Transactions).
  */
 @Injectable()
 export class ClubPaymentsService implements OnModuleInit {
@@ -37,9 +36,10 @@ export class ClubPaymentsService implements OnModuleInit {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly http: HttpService,
     private readonly config: ConfigService,
     private readonly notifier: ClubNotifyService,
+    private readonly marz: MarzClient,
+    private readonly ledger: MarzLedgerService,
   ) {}
 
   /**
@@ -63,17 +63,14 @@ export class ClubPaymentsService implements OnModuleInit {
   }
 
   private marzConfigured() {
-    return !!(this.config.get('MARZ_COLLECTION_BASE_URL') && this.config.get('MARZ_AUTH_HEADER'));
+    return this.marz.configured;
   }
 
+  /** Where MarzPay should report back, or undefined (then we ask MarzPay for the status instead). */
   private callbackUrl(path: 'collection' | 'payout') {
     const base = this.config.get<string>('CLUB_API_PUBLIC_URL') ?? this.config.get<string>('MARZ_CALLBACK_URL')?.replace(/\/api\/.*$/, '');
-    if (!base) throw new ServiceUnavailableException('Payments are not set up yet (CLUB_API_PUBLIC_URL is missing).');
+    if (!base || !/^https:\/\//.test(base)) return undefined;
     return `${base.replace(/\/$/, '')}/api/club/payments/${path}-callback`;
-  }
-
-  private headers() {
-    return { Authorization: `Basic ${this.config.get<string>('MARZ_AUTH_HEADER')}`, 'Content-Type': 'application/json' };
   }
 
   /** The club wallet, created the first time it's needed. */
@@ -90,7 +87,7 @@ export class ClubPaymentsService implements OnModuleInit {
 
   async startRegistration(m: ClubMember, phoneInput: unknown) {
     if (m.status !== 'AWAITING_PAYMENT') throw new ConflictException(m.status === 'ACTIVE' ? 'Your membership is already active' : 'Your membership cannot be paid for right now');
-    return this.startCollection(m, { purpose: 'REGISTRATION', base: clubFees().registration, phoneInput, description: `Amatugunda Monk Club registration ${m.cardNumber ?? ''}`.trim() });
+    return this.startCollection(m, { purpose: 'REGISTRATION', base: clubFees().registration, phoneInput, description: `Initial Monk Package${m.memberNumber ? ` · member no. ${m.memberNumber}` : ''}` });
   }
 
   /**
@@ -115,24 +112,40 @@ export class ClubPaymentsService implements OnModuleInit {
       data: { memberId: m.id, memberName: fullName(m), purpose: opts.purpose, orderId: opts.orderId ?? null, baseAmount: c.base, marzFee: c.marzFee, serviceFee: c.serviceFee, totalCharged: c.total, phone, reference },
     });
 
+    const entry = {
+      direction: 'IN' as const,
+      kind: 'COLLECTION' as const,
+      purpose: opts.purpose === 'ORDER' ? ('CLUB_ORDER' as const) : ('CLUB_REGISTRATION' as const),
+      reference,
+      amount: c.total,
+      charge: c.marzFee + c.serviceFee,
+      phone,
+      description: opts.description,
+      counterparty: fullName(m),
+      clubPaymentId: payment.id,
+    };
+
     if (simulate) {
+      await this.ledger.record({ ...entry, description: `${opts.description} (test, no money moved)`, status: 'PENDING' });
       this.logger.warn(`Club payment ${payment.id} is SIMULATED (CLUB_SIMULATE_PAYMENTS=${simulate}). No money is collected.`);
       return { status: 200, data: this.publicPayment(payment), message: 'Test mode: this payment will complete by itself in a few seconds.' };
     }
 
     try {
-      await firstValueFrom(
-        this.http.post(
-          this.config.getOrThrow<string>('MARZ_COLLECTION_BASE_URL'),
-          { amount: c.total, country: 'UG', reference, description: opts.description, phone_number: phone, callback_url: this.callbackUrl('collection') },
-          { headers: this.headers(), timeout: 20000 },
-        ),
-      );
+      const res = await this.marz.collect({ amount: c.total, phone, reference, description: opts.description, callbackUrl: this.callbackUrl('collection') });
+      await this.ledger.record({ ...entry, marzId: res.uuid, provider: res.provider, status: res.status, lastResponse: res.raw });
     } catch (e) {
-      const msg = (e as { response?: { data?: { message?: string } } })?.response?.data?.message ?? (e as Error).message;
-      await this.prisma.clubPayment.update({ where: { id: payment.id }, data: { status: 'FAILED', failureNote: String(msg).slice(0, 250) } });
+      const msg = e instanceof MarzError ? e.message : (e as Error).message;
+      await this.prisma.clubPayment.update({ where: { id: payment.id }, data: { status: 'FAILED', failureNote: String(msg).slice(0, 250), completedAt: new Date() } });
+      await this.ledger.record({ ...entry, status: 'FAILED', failureReason: String(msg).slice(0, 250), lastResponse: e instanceof MarzError ? e.body : null, settled: true });
       this.logger.error(`MarzPay collection failed for club payment ${payment.id}: ${msg}`);
-      throw new BadRequestException('We couldn\'t send the payment request. Check the number and try again.');
+      // Tell the member something useful (wrong number, service down…) instead of a generic error.
+      const forMember = e instanceof MarzError && e.code && ['INVALID_PHONE_NUMBER', 'SERVICE_NOT_AVAILABLE', 'PENDING_WITHDRAWAL_EXISTS'].includes(e.code)
+        ? e.message
+        : e instanceof MarzError && e.httpStatus === 422
+          ? `MarzPay did not accept the request: ${e.message}`
+          : 'We couldn\'t send the payment request. Check the number and try again.';
+      throw new BadRequestException({ statusCode: 400, message: forMember, field: 'phone' });
     }
     return { status: 200, data: this.publicPayment(payment), message: 'Check your phone and enter your PIN to approve the payment.' };
   }
@@ -154,7 +167,8 @@ export class ClubPaymentsService implements OnModuleInit {
       p = await this.prisma.clubPayment.findUniqueOrThrow({ where: { id } });
       // Give up after 15 minutes without an answer.
       if (p.status === 'PENDING' && Date.now() - p.createdAt.getTime() > 15 * 60_000) {
-        p = await this.prisma.clubPayment.update({ where: { id }, data: { status: 'FAILED', failureNote: 'No confirmation from the mobile money provider' } });
+        p = await this.prisma.clubPayment.update({ where: { id }, data: { status: 'FAILED', failureNote: 'No confirmation from the mobile money provider', completedAt: new Date() } });
+        await this.ledger.update({ reference: p.reference }, { status: 'FAILED', failureReason: 'No confirmation from the mobile money provider', settled: true });
       }
     }
     const member = await this.prisma.clubMember.findUniqueOrThrow({ where: { id: m.id }, select: { status: true } });
@@ -168,22 +182,55 @@ export class ClubPaymentsService implements OnModuleInit {
 
   // ---------------------------------------------------------------- MarzPay → us
 
-  /** Returns 'success' | 'failed' | null (unknown / not configured). */
+  /**
+   * Asks MarzPay how a collection went (GET /collect-money/{uuid}).
+   * Returns 'success' | 'failed' | null (still going, unknown or not reachable).
+   */
   private async lookup(reference: string): Promise<'success' | 'failed' | null> {
-    const template = this.config.get<string>('MARZ_COLLECTION_STATUS_URL');
-    if (!template || !this.marzConfigured()) return null;
+    if (!this.marzConfigured()) return null;
+    const row = await this.ledger.find({ reference });
+    if (!row?.marzId) return null;
     try {
-      const res = await firstValueFrom(this.http.get(template.replace('{reference}', encodeURIComponent(reference)), { headers: this.headers(), timeout: 15000 }));
-      const body = res.data as Record<string, any>;
-      const raw = String(body?.data?.transaction?.status ?? body?.transaction?.status ?? body?.data?.status ?? body?.status ?? '').toLowerCase();
-      return SUCCESS.includes(raw) ? 'success' : FAILED.includes(raw) ? 'failed' : null;
+      const res = await this.marz.collectionStatus(row.marzId);
+      if (res.providerTransactionId) await this.ledger.update({ id: row.id }, { providerTransactionId: res.providerTransactionId });
+      return res.status === 'COMPLETED' ? 'success' : res.status === 'FAILED' || res.status === 'CANCELLED' ? 'failed' : null;
     } catch (e) {
       this.logger.warn(`MarzPay status check for ${reference} failed: ${(e as Error).message}`);
       return null;
     }
   }
 
-  async collectionCallback(body: MarzCallback) {
+  /**
+   * Used by Finance → Transactions and the background check: settle a club
+   * payment or payout from MarzPay's current status.
+   */
+  async refresh(reference: string) {
+    const payment = await this.prisma.clubPayment.findUnique({ where: { reference } });
+    if (payment) {
+      if (payment.status !== 'PENDING') return;
+      const simulate = this.simulation();
+      const status = simulate ? (Date.now() - payment.createdAt.getTime() > 5000 ? simulate : null) : await this.lookup(reference);
+      if (status) await this.settle(reference, status, simulate ? 'SIMULATED' : null, simulate ? 'simulation' : 'status check');
+      else if (Date.now() - payment.createdAt.getTime() > 15 * 60_000) {
+        await this.prisma.clubPayment.update({ where: { id: payment.id }, data: { status: 'FAILED', failureNote: 'No confirmation from the mobile money provider', completedAt: new Date() } });
+        await this.ledger.update({ reference }, { status: 'FAILED', failureReason: 'No confirmation from the mobile money provider', settled: true });
+      }
+      return;
+    }
+    const payout = await this.prisma.clubPayout.findUnique({ where: { reference } });
+    if (payout && payout.status === 'PENDING' && this.marzConfigured()) {
+      try {
+        const res = await this.marz.bankTransferStatus(reference);
+        if (res.status === 'COMPLETED' || res.status === 'FAILED' || res.status === 'CANCELLED') await this.applyPayout(reference, res.status === 'COMPLETED' ? 'SUCCESSFUL' : 'FAILED', res.raw);
+      } catch (e) {
+        this.logger.warn(`Club payout status check for ${reference} failed: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  async collectionCallback(input: MarzCallback & { data?: MarzCallback }) {
+    // Dashboard webhooks wrap the payload in `data`; direct callbacks don't.
+    const body: MarzCallback = input?.transaction ? input : (input?.data ?? input);
     const reference = body?.transaction?.reference;
     const raw = String(body?.transaction?.status ?? '').toLowerCase();
     if (!reference) return { status: 'ignored' };
@@ -213,7 +260,7 @@ export class ClubPaymentsService implements OnModuleInit {
       if (!p || p.credited || p.status !== 'PENDING') return null;
       if (outcome === 'failed') {
         await tx.clubPayment.update({ where: { id: p.id }, data: { status: 'FAILED', providerRef, failureNote: 'The payment was not completed', completedAt: new Date() } });
-        return null;
+        return 'failed' as const;
       }
       // Claim the payment first: a second callback racing us finds credited = true and stops.
       const claimed = await tx.clubPayment.updateMany({ where: { id: p.id, credited: false }, data: { status: 'SUCCESSFUL', credited: true, providerRef, completedAt: new Date() } });
@@ -224,7 +271,7 @@ export class ClubPaymentsService implements OnModuleInit {
       if (p.purpose === 'ORDER' && p.orderId) {
         await tx.clubOrder.updateMany({ where: { id: p.orderId }, data: { paid: true } });
         await tx.clubOrder.updateMany({ where: { id: p.orderId, status: 'AWAITING_PAYMENT' }, data: { status: 'PLACED' } });
-        return null;
+        return true as const;
       }
       if (p.memberId && p.purpose === 'REGISTRATION') {
         const m = await tx.clubMember.findUnique({ where: { id: p.memberId } });
@@ -232,15 +279,20 @@ export class ClubPaymentsService implements OnModuleInit {
           return tx.clubMember.update({ where: { id: m.id }, data: { status: 'ACTIVE', activatedAt: new Date() } });
         }
       }
-      return null;
+      return true as const;
     });
     this.logger.log(`Club payment ${reference} settled as ${outcome} (${source})`);
-    if (result) {
+    if (result !== null) {
+      await this.ledger.update({ reference }, outcome === 'success'
+        ? { status: 'COMPLETED', settled: true, ...(providerRef && providerRef !== 'SIMULATED' ? { providerTransactionId: providerRef } : {}) }
+        : { status: 'FAILED', settled: true, failureReason: 'The payment was not completed' });
+    }
+    if (result && result !== 'failed' && result !== true) {
       forgetMember(result.id);
       await this.notifier.notify(result, {
         subject: 'Welcome to Amatugunda Monk Club',
-        lines: ['We received your registration fee. Your membership is now active.'],
-        facts: { 'Card number': result.cardNumber ?? '' },
+        lines: ['We received your payment for the initial Monk Package. Your membership is now active.'],
+        facts: { ...(result.memberNumber ? { 'Member number': String(result.memberNumber) } : {}), 'Card number': result.cardNumber ?? '' },
       });
     }
   }
@@ -275,7 +327,7 @@ export class ClubPaymentsService implements OnModuleInit {
         payments: { rows: payments.map((p) => ({ ...p, baseAmount: Number(p.baseAmount), marzFee: Number(p.marzFee), serviceFee: Number(p.serviceFee), totalCharged: Number(p.totalCharged), reference: undefined })), total: totalPayments, page, pageSize: take },
         payouts: payouts.map((p) => ({ ...p, reference: undefined, amount: Number(p.amount), channel: channels.find((c) => c.id === p.channelId) ?? null })),
         channels: channels.map((c) => ({ ...c, accountNumber: c.accountNumber ? `•••• ${c.accountNumber.slice(-4)}` : null })),
-        transfersConfigured: !!(this.config.get('MARZ_TRANSFER_BASE_URL') && this.config.get('MARZ_WALLET_SRC') && this.config.get('MARZ_AUTH_HEADER')),
+        transfersConfigured: this.marzConfigured(),
       },
       message: 'Club wallet',
     };
@@ -288,7 +340,7 @@ export class ClubPaymentsService implements OnModuleInit {
     if (!Number.isFinite(amount) || amount < 1000) throw new BadRequestException({ statusCode: 400, message: 'Enter an amount of at least UGX 1,000', field: 'amount' });
     const channel = await this.prisma.withdrawChannel.findUnique({ where: { id: channelId } });
     if (!channel || channel.type !== 'BANK_TRANSFER' || !channel.isVerified) throw new BadRequestException({ statusCode: 400, message: 'Choose a verified bank account', field: 'channelId' });
-    if (!this.config.get('MARZ_TRANSFER_BASE_URL') || !this.config.get('MARZ_WALLET_SRC')) throw new ServiceUnavailableException('Bank transfers are not set up yet.');
+    if (!this.marzConfigured()) throw new ServiceUnavailableException('Bank transfers are not set up yet (MarzPay keys are missing).');
     const description = String(body.description ?? '').trim().slice(0, 200) || 'Monk Club wallet transfer';
 
     // Take the money out first (only if the balance covers it), then ask MarzPay; put it back if that fails.
@@ -297,50 +349,71 @@ export class ClubPaymentsService implements OnModuleInit {
     if (taken.count !== 1) throw new ConflictException({ statusCode: 409, message: 'The wallet balance is too low for this amount', field: 'amount' });
 
     let reference: string;
+    const entry = {
+      direction: 'OUT' as const,
+      kind: 'BANK_TRANSFER' as const,
+      purpose: 'CLUB_PAYOUT' as const,
+      amount,
+      bankName: channel.bank,
+      accountNumber: channel.accountNumber,
+      accountName: channel.name,
+      description,
+      counterparty: channel.name,
+      walletId: wallet.id,
+      channelId,
+      initiatedById: staffId,
+    };
     try {
-      const res = await firstValueFrom(
-        this.http.post(
-          this.config.getOrThrow<string>('MARZ_TRANSFER_BASE_URL'),
-          {
-            amount,
-            description,
-            bank_name: channel.bank,
-            bank_account_number: channel.accountNumber,
-            bank_account_name: channel.name,
-            wallet_source: this.config.getOrThrow<string>('MARZ_WALLET_SRC'),
-            callback_url: this.callbackUrl('payout'),
-          },
-          { headers: this.headers(), timeout: 20000 },
-        ),
-      );
-      reference = res.data?.data?.bank_transfer?.reference ?? res.data?.data?.reference ?? res.data?.reference;
-      if (!reference) throw new Error('MarzPay did not return a reference');
+      const res = await this.marz.bankTransfer({ amount, description, bankName: channel.bank ?? '', accountNumber: channel.accountNumber ?? '', accountName: channel.name });
+      reference = res.reference;
+      await this.ledger.record({ ...entry, reference, marzId: reference, charge: res.charge, status: res.status, lastResponse: res.raw });
     } catch (e) {
       await this.prisma.wallet.update({ where: { id: wallet.id }, data: { balance: { increment: amount } } });
-      this.logger.error(`Club payout failed: ${(e as Error).message}`);
-      throw new BadRequestException('The bank transfer could not be started. Nothing was taken from the wallet.');
+      const msg = (e as Error).message;
+      await this.ledger.record({ ...entry, reference: `failed-${randomUUID()}`, status: 'FAILED', failureReason: msg.slice(0, 250), lastResponse: e instanceof MarzError ? e.body : null });
+      this.logger.error(`Club payout failed: ${msg}`);
+      throw new BadRequestException(`The bank transfer could not be started: ${msg} Nothing was taken from the wallet.`);
     }
 
     const payout = await this.prisma.clubPayout.create({ data: { amount, channelId, description, reference, requestedBy: staffId } });
     return { status: 200, data: { ...payout, amount }, message: `Transfer of UGX ${amount.toLocaleString('en-US')} started` };
   }
 
-  async payoutCallback(body: MarzCallback) {
-    const reference = body?.transaction?.reference;
-    const raw = String(body?.transaction?.status ?? '').toLowerCase();
+  async payoutCallback(input: MarzCallback & { bank_transfer?: { reference?: string; status?: string }; data?: MarzCallback & { bank_transfer?: { reference?: string; status?: string } } }) {
+    const body = input?.transaction || input?.bank_transfer ? input : (input?.data ?? input);
+    const reference = body?.bank_transfer?.reference ?? body?.transaction?.reference;
     if (!reference) return { status: 'ignored' };
-    const outcome = SUCCESS.includes(raw) ? 'SUCCESSFUL' : FAILED.includes(raw) ? 'FAILED' : null;
+    // Confirm with MarzPay rather than trusting the callback.
+    let status = normaliseStatus(body?.bank_transfer?.status ?? body?.transaction?.status);
+    try {
+      if (this.marzConfigured()) status = (await this.marz.bankTransferStatus(reference)).status ?? status;
+    } catch {
+      /* keep the callback's word */
+    }
+    const outcome = status === 'COMPLETED' ? 'SUCCESSFUL' : status === 'FAILED' || status === 'CANCELLED' ? 'FAILED' : null;
     if (!outcome) return { status: 'pending' };
+    await this.applyPayout(reference, outcome, body);
+    return { status: 'ok' };
+  }
+
+  private async applyPayout(reference: string, outcome: 'SUCCESSFUL' | 'FAILED', payload: unknown) {
+    let changed = false;
     await this.prisma.$transaction(async (tx) => {
       const p = await tx.clubPayout.findUnique({ where: { reference } });
       if (!p || p.status !== 'PENDING') return;
-      await tx.clubPayout.update({ where: { id: p.id }, data: { status: outcome, completedAt: new Date() } });
+      const moved = await tx.clubPayout.updateMany({ where: { id: p.id, status: 'PENDING' }, data: { status: outcome, completedAt: new Date() } });
+      if (moved.count !== 1) return;
+      changed = true;
       // A failed transfer goes back into the wallet.
       if (outcome === 'FAILED') {
         const wallet = await this.wallet(tx);
         await tx.wallet.update({ where: { id: wallet.id }, data: { balance: { increment: p.amount } } });
       }
     });
-    return { status: 'ok' };
+    if (changed) {
+      await this.ledger.update({ reference }, outcome === 'SUCCESSFUL'
+        ? { status: 'COMPLETED', settled: true, callbackPayload: payload }
+        : { status: 'FAILED', settled: true, failureReason: 'The bank transfer failed; the amount went back to the club wallet', callbackPayload: payload });
+    }
   }
 }

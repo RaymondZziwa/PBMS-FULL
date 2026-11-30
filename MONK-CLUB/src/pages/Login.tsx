@@ -5,6 +5,7 @@ import { Alert, Button, PasswordToggle, TextInput } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { Member } from "../lib/types";
+import { HELP_LINE, HELP_LINE_TEL } from "../lib/brand";
 
 /** Sign in with the email or phone number on the application. */
 const Login = () => {
@@ -52,11 +53,14 @@ const Login = () => {
         />
         <Button type="submit" size="lg" block loading={busy}>Sign in</Button>
       </form>
-      <p className="m-0 mt-3 text-sm text-ink-muted">Forgot your password? Call Prof Bioresearch and we'll send you a new temporary one.</p>
+      <p className="m-0 mt-3 text-sm text-ink-muted">
+        Forgot your password? Call our help line{" "}
+        <a href={`tel:${HELP_LINE_TEL}`} className="whitespace-nowrap font-semibold text-brand-text">{HELP_LINE}</a> and we'll send you a new temporary one.
+      </p>
       <div className="mt-8 rounded-2xl border border-line bg-surface p-5 text-center">
         <p className="m-0 font-semibold">New to Amatugunda Monk Club?</p>
         <p className="m-0 mt-1 text-sm text-ink-muted">Apply in a few minutes. We'll review your application and send your sign-in details.</p>
-        <Link to="/register" className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-xl border border-brand text-[15px] font-semibold text-brand-text no-underline hover:bg-subtle">
+        <Link to="/register" className="mt-4 inline-flex h-12 w-full items-center justify-center rounded-xl bg-brand text-[15px] font-semibold text-white no-underline shadow-sm hover:bg-brand-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
           Apply to join
         </Link>
       </div>

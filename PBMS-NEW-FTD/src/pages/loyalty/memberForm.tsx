@@ -14,7 +14,7 @@ import { CLUB, type Kin, type Member } from "./clubApi";
 const TITLES = ["Hon", "Dr", "Prof", "Mr", "Mrs", "Ms"] as const;
 const EMPTY_KIN: Kin = { fullName: "", relationship: "", address: "", phone: "", email: "", profession: "" };
 const LABELS: Record<string, string> = {
-  title: "Title", surname: "Surname", firstName: "First name", otherName: "Other name", idType: "ID type", idNumber: "ID number",
+  title: "Title", surname: "Surname", firstName: "First name", otherName: "Other name", idType: "ID type", idTypeOther: "Document", idNumber: "ID number",
   country: "Country", district: "District", county: "County", subCounty: "Sub-county", address: "Address", phone1: "Phone 1",
   phone2: "Phone 2", email: "Email", profession: "Profession",
 };
@@ -43,6 +43,8 @@ const MemberForm = ({ open, member, onClose, onSaved, onCreated }: Props) => {
   const [feePaid, setFeePaid] = useState(true);
   const [memberSince, setMemberSince] = useState("");
   const [cardNumber, setCardNumber] = useState("");
+  const [memberNumber, setMemberNumber] = useState("");
+  const [suggested, setSuggested] = useState<number | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [docs, setDocs] = useState<File[]>([]);
 
@@ -50,18 +52,26 @@ const MemberForm = ({ open, member, onClose, onSaved, onCreated }: Props) => {
     if (!open) return;
     setError(null);
     if (!member) {
-      setF({ title: "", surname: "", firstName: "", otherName: "", idType: "NATIONAL_ID", idNumber: "", country: "Uganda", district: "", county: "", subCounty: "", address: "", phone1: "", phone2: "", email: "", profession: "" });
+      setF({ title: "", surname: "", firstName: "", otherName: "", idType: "NATIONAL_ID", idTypeOther: "", idNumber: "", country: "Uganda", district: "", county: "", subCounty: "", address: "", phone1: "", phone2: "", email: "", profession: "" });
       setKin([EMPTY_KIN]);
       setFeePaid(true);
       setMemberSince("");
       setCardNumber("");
+      setMemberNumber("");
+      setSuggested(null);
+      apiRequest<{ data: { next: number } }>(CLUB.nextNumber)
+        .then((r) => {
+          setSuggested(r.data.next);
+          setMemberNumber((v) => v || String(r.data.next));
+        })
+        .catch(() => undefined);
       setPhoto(null);
       setDocs([]);
       return;
     }
     const s = (v?: string | null) => v ?? "";
     setF({
-      title: member.title, surname: member.surname, firstName: member.firstName, otherName: s(member.otherName), idType: member.idType, idNumber: member.idNumber,
+      title: member.title, surname: member.surname, firstName: member.firstName, otherName: s(member.otherName), idType: member.idType, idTypeOther: s(member.idTypeOther), idNumber: member.idNumber,
       country: member.country, district: s(member.district), county: s(member.county), subCounty: s(member.subCounty), address: s(member.address),
       phone1: member.phone1, phone2: s(member.phone2), email: s(member.email), profession: s(member.profession),
     });
@@ -91,20 +101,22 @@ const MemberForm = ({ open, member, onClose, onSaved, onCreated }: Props) => {
 
   const create = async () => {
     const need: Array<[string, string]> = [["title", "Choose a title"], ["surname", "Enter the surname"], ["firstName", "Enter the first name"], ["idNumber", "Enter the ID or passport number"], ["phone1", "Enter a phone number"]];
+    if (f.idType === "OTHER") need.push(["idTypeOther", "Say which ID document it is"]);
     const missing = need.find(([k]) => !(f[k] ?? "").trim());
     if (missing) return setError({ field: missing[0], message: missing[1] });
+    if (!memberNumber.trim()) return setError({ field: "memberNumber", message: "Enter their member number (e.g. 111)" });
     const ok = await confirm({
       title: `Add ${f.firstName} ${f.surname} to the club?`,
       message: feePaid
-        ? "They're approved and active straight away, get a card number, and receive a temporary password to sign in to the club app."
-        : "They're approved straight away and get a card number and temporary password. They pay the registration fee in the club app to activate.",
+        ? `They're approved and active straight away as member no. ${memberNumber}, get a card number, and receive a temporary password to sign in to the club app.`
+        : `They're approved straight away as member no. ${memberNumber} and get a card number and temporary password. They pay for their initial Monk Package in the club app to activate.`,
       confirmLabel: "Add member",
     });
     if (!ok) return;
     setSaving(true);
     try {
       const form = new FormData();
-      form.append("data", JSON.stringify({ ...f, nextOfKin: kin, feePaid, memberSince: memberSince || undefined, cardNumber: cardNumber.trim() || undefined }));
+      form.append("data", JSON.stringify({ ...f, nextOfKin: kin, feePaid, memberSince: memberSince || undefined, cardNumber: cardNumber.trim() || undefined, memberNumber: Number(memberNumber) }));
       if (photo) form.append("photo", photo);
       docs.forEach((d) => form.append("attachments", d));
       const res = await apiRequest<{ data: CreatedMember }>(CLUB.members, "POST", form);
@@ -163,8 +175,9 @@ const MemberForm = ({ open, member, onClose, onSaved, onCreated }: Props) => {
             <h3 className="m-0 mb-3 text-sm font-semibold text-brand-ink">Membership</h3>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div className="sm:col-span-2 lg:col-span-3">
-                <Toggle label="Registration fee already paid" description={feePaid ? "The membership is active immediately." : "They'll pay the fee in the club app to activate."} checked={feePaid} onChange={setFeePaid} />
+                <Toggle label="Initial Monk Package already paid" description={feePaid ? "The membership is active immediately." : "They'll pay for it in the club app to activate."} checked={feePaid} onChange={setFeePaid} />
               </div>
+              <TextField label="Member number" required inputMode="numeric" value={memberNumber} onChange={(v) => { setMemberNumber(v.replace(/\D/g, "").slice(0, 7)); setError(null); }} error={err("memberNumber")} hint={suggested ? `Their existing number, or the next free one: ${suggested}` : "Their club member number, e.g. 111"} />
               {feePaid && <DatePicker label="Member since" value={memberSince} max={today()} onChange={setMemberSince} hint="Leave empty for today" error={err("memberSince")} />}
               <TextField label="Existing card number" value={cardNumber} onChange={(v) => { setCardNumber(v.toUpperCase()); setError(null); }} hint="Leave empty to give a new PBMC number" error={err("cardNumber")} maxLength={20} />
               <div>
@@ -203,8 +216,9 @@ const MemberForm = ({ open, member, onClose, onSaved, onCreated }: Props) => {
             <TextField label="Surname" required value={f.surname ?? ""} onChange={set("surname")} error={err("surname")} />
             <TextField label="First name" required value={f.firstName ?? ""} onChange={set("firstName")} error={err("firstName")} />
             <TextField label="Other name" value={f.otherName ?? ""} onChange={set("otherName")} />
-            <Segmented label="ID type" required value={(f.idType ?? "") as "NATIONAL_ID" | "PASSPORT"} onChange={set("idType")} options={[{ value: "NATIONAL_ID", label: "National ID" }, { value: "PASSPORT", label: "Passport" }]} error={err("idType")} />
-            <TextField label={f.idType === "PASSPORT" ? "Passport number" : "NIN"} required value={f.idNumber ?? ""} onChange={(v) => set("idNumber")(v.toUpperCase())} error={err("idNumber")} />
+            <Segmented label="ID type" required value={(f.idType ?? "") as "NATIONAL_ID" | "PASSPORT" | "OTHER"} onChange={set("idType")} options={[{ value: "NATIONAL_ID", label: "National ID" }, { value: "PASSPORT", label: "Passport" }, { value: "OTHER", label: "Any other ID" }]} error={err("idType")} />
+            {f.idType === "OTHER" && <TextField label="Which document?" required value={f.idTypeOther ?? ""} onChange={set("idTypeOther")} error={err("idTypeOther")} maxLength={80} placeholder="e.g. Driving permit" />}
+            <TextField label={f.idType === "PASSPORT" ? "Passport number" : f.idType === "OTHER" ? "Document number" : "NIN"} required value={f.idNumber ?? ""} onChange={(v) => set("idNumber")(v.toUpperCase())} error={err("idNumber")} />
             <TextField label="Profession / occupation" value={f.profession ?? ""} onChange={set("profession")} />
           </div>
         </section>

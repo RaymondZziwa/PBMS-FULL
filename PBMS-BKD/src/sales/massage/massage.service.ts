@@ -10,6 +10,7 @@ import {
   UpdateSaleDto,
 } from 'src/dto/pos.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { balanceAfter, paymentStatusFor } from '../paymentStatus';
 
 @Injectable()
 export class MassageSalesService {
@@ -33,7 +34,7 @@ export class MassageSalesService {
         data: {
           clientId: customerId,
           servedBy,
-          status,
+          status: paymentStatusFor(total, balance),
           total,
           balance,
           paymentMethods: JSON.parse(JSON.stringify(paymentMethods)),
@@ -187,8 +188,8 @@ export class MassageSalesService {
       );
 
     // Update sale balance and status
-    const newBalance = Number(sale.balance) - dto.amountPaid;
-    const newStatus = newBalance === 0 ? 'FULLY_PAID' : 'PARTIALLY_PAID';
+    const newBalance = balanceAfter(sale.balance, dto.amountPaid);
+    const newStatus = paymentStatusFor(sale.total, newBalance);
 
     const updatedSale = await this.prisma.massageSales.update({
       where: { id: dto.saleId },

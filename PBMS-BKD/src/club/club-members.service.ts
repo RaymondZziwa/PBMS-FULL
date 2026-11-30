@@ -21,6 +21,7 @@ import {
   newCardNumber,
   normalisePhone,
   tempPassword,
+  FIRST_MEMBER_NUMBER,
 } from './club.constants';
 
 type Files = { photo?: Express.Multer.File[]; attachments?: Express.Multer.File[] };
@@ -34,6 +35,7 @@ type ProfileInput = {
   firstName?: unknown;
   otherName?: unknown;
   idType?: unknown;
+  idTypeOther?: unknown;
   idNumber?: unknown;
   country?: unknown;
   district?: unknown;
@@ -110,12 +112,17 @@ export class ClubMembersService {
     opt('otherName', 80);
 
     if (!partial || input.idType !== undefined) {
-      if (!CLUB_ID_TYPES.includes(input.idType as (typeof CLUB_ID_TYPES)[number])) throw fail('idType', 'Choose National ID or Passport');
+      if (!CLUB_ID_TYPES.includes(input.idType as (typeof CLUB_ID_TYPES)[number])) throw fail('idType', 'Choose National ID, Passport or Any other ID');
       data.idType = input.idType;
+      if (input.idType === 'OTHER') {
+        const other = cleanText(input.idTypeOther, 80);
+        if (!other) throw fail('idTypeOther', 'Say which document it is (e.g. driving permit)');
+        data.idTypeOther = other;
+      } else data.idTypeOther = null;
     }
     if (!partial || input.idNumber !== undefined) {
       const id = cleanText(input.idNumber, 40)?.toUpperCase().replace(/\s+/g, '');
-      if (!id || id.length < 5) throw fail('idNumber', 'Enter the ID or passport number');
+      if (!id || id.length < 4) throw fail('idNumber', 'Enter the document number');
       if (data.idType === 'NATIONAL_ID' && !/^[A-Z0-9]{14}$/.test(id)) throw fail('idNumber', 'A Ugandan National ID number (NIN) has 14 letters and numbers');
       data.idNumber = id;
     }
@@ -209,7 +216,8 @@ export class ClubMembersService {
       await this.assertUnique(data);
       const labels = Array.isArray(body.attachmentLabels) ? body.attachmentLabels : [];
       const docs = files?.attachments ?? [];
-      if (!docs.length) throw fail('attachments', 'Attach a copy of your National ID or passport');
+      if (!files?.photo?.length) throw fail('photo', 'Add a photo of yourself. It goes on your membership card.');
+      if (!docs.length) throw fail('attachments', 'Attach a copy of your ID document');
 
       const member = await this.prisma.clubMember.create({
         data: {
@@ -238,7 +246,7 @@ export class ClubMembersService {
    */
   async adminCreate(raw: string | undefined, files: Files, staffId: number) {
     try {
-      let body: ProfileInput & { feePaid?: unknown; memberSince?: unknown; cardNumber?: unknown; attachmentLabels?: unknown };
+      let body: ProfileInput & { feePaid?: unknown; memberSince?: unknown; cardNumber?: unknown; memberNumber?: unknown; attachmentLabels?: unknown };
       try {
         body = JSON.parse(raw ?? '{}');
       } catch {
@@ -246,6 +254,7 @@ export class ClubMembersService {
       }
       const { data, kin } = this.validateProfile(body, false, true);
       await this.assertUnique(data);
+      const memberNumber = await this.readMemberNumber(body.memberNumber);
 
       // Keep the card number they already have, or give a new one.
       let cardNumber: string;
@@ -276,6 +285,7 @@ export class ClubMembersService {
           status: feePaid ? 'ACTIVE' : 'AWAITING_PAYMENT',
           statusNote: 'Added by staff in PBMS',
           cardNumber,
+          memberNumber,
           password: await bcrypt.hash(password, 10),
           mustChangePassword: true,
           approvedAt: new Date(),
@@ -294,9 +304,9 @@ export class ClubMembersService {
         lines: [
           'Prof Bioresearch has added you to Amatugunda Monk Club. You can now use the club app to see your membership card, your performance tracker and the shop.',
           `Sign in with your ${member.email ? 'email' : 'phone number'} and the temporary password below. You will be asked to choose your own password.`,
-          ...(feePaid ? [] : [`To activate your membership, pay the registration fee of UGX ${clubFees().registration.toLocaleString('en-US')} in the app.`]),
+          ...(feePaid ? [] : [`To activate your membership, pay for your initial Monk Package (UGX ${clubFees().registration.toLocaleString('en-US')}) in the app.`]),
         ],
-        facts: { 'Card number': cardNumber, 'Sign in with': member.email ?? member.phone1, 'Temporary password': password },
+        facts: { 'Member number': String(memberNumber), 'Card number': cardNumber, 'Sign in with': member.email ?? member.phone1, 'Temporary password': password },
       });
       return {
         status: 201,
@@ -419,6 +429,7 @@ export class ClubMembersService {
               { firstName: { contains: s } },
               { otherName: { contains: s } },
               { cardNumber: { contains: s.toUpperCase() } },
+              ...(/^\d{1,7}$/.test(s) ? [{ memberNumber: Number(s) }] : []),
               { idNumber: { contains: s.toUpperCase() } },
               { email: { contains: s.toLowerCase() } },
               ...(phone ? [{ phone1: phone }, { phone2: phone }] : [{ phone1: { contains: s.replace(/\D/g, '') || s } }]),
@@ -434,7 +445,7 @@ export class ClubMembersService {
         orderBy: [{ createdAt: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
-        select: { id: true, title: true, surname: true, firstName: true, otherName: true, phone1: true, email: true, district: true, country: true, status: true, cardNumber: true, photo: true, createdAt: true, activatedAt: true },
+        select: { id: true, title: true, surname: true, firstName: true, otherName: true, phone1: true, email: true, district: true, country: true, status: true, cardNumber: true, memberNumber: true, photo: true, createdAt: true, activatedAt: true },
       }),
       this.prisma.clubMember.count({ where }),
       this.prisma.clubMember.groupBy({ by: ['status'], _count: { _all: true } }),
@@ -492,10 +503,38 @@ export class ClubMembersService {
     throw new ConflictException('Could not create a card number. Try again.');
   }
 
-  async approve(id: number, staffId: number) {
+  /** The next free member number: one more than the highest so far (111 for the first). */
+  async nextMemberNumber() {
+    const top = await this.prisma.clubMember.aggregate({ _max: { memberNumber: true } });
+    return { status: 200, data: { next: Math.max(FIRST_MEMBER_NUMBER, (top._max.memberNumber ?? FIRST_MEMBER_NUMBER - 1) + 1) } };
+  }
+
+  /** A member number given by staff: a whole number not used by anyone else. */
+  private async readMemberNumber(raw: unknown, exceptId?: number) {
+    const n = Number(String(raw ?? '').trim());
+    if (raw === undefined || raw === null || String(raw).trim() === '' || !Number.isInteger(n) || n < 1 || n > 9_999_999) {
+      throw fail('memberNumber', 'Enter the member number (e.g. 111)');
+    }
+    const taken = await this.prisma.clubMember.findFirst({ where: { memberNumber: n, ...(exceptId ? { NOT: { id: exceptId } } : {}) }, select: { firstName: true, surname: true } });
+    if (taken) throw new ConflictException({ statusCode: 409, message: `Member number ${n} already belongs to ${taken.firstName} ${taken.surname}`, field: 'memberNumber' });
+    return n;
+  }
+
+  /** Give (or correct) a member's number. */
+  async setMemberNumber(id: number, raw: unknown) {
+    const m = await this.prisma.clubMember.findUnique({ where: { id }, select: { id: true } });
+    if (!m) throw new NotFoundException('Member not found');
+    const memberNumber = await this.readMemberNumber(raw, id);
+    const updated = await this.prisma.clubMember.update({ where: { id }, data: { memberNumber }, include: FULL_INCLUDE });
+    forgetMember(id);
+    return { status: 200, data: this.shape(updated), message: `Member number set to ${memberNumber}` };
+  }
+
+  async approve(id: number, staffId: number, memberNumberRaw?: unknown) {
     const m = await this.prisma.clubMember.findUnique({ where: { id } });
     if (!m) throw new NotFoundException('Member not found');
     if (m.status !== 'PENDING' && m.status !== 'REJECTED') throw new ConflictException('Only pending or rejected applications can be approved');
+    const memberNumber = await this.readMemberNumber(memberNumberRaw, id);
 
     const password = tempPassword();
     const cardNumber = m.cardNumber ?? (await this.uniqueCardNumber());
@@ -505,6 +544,7 @@ export class ClubMembersService {
         status: 'AWAITING_PAYMENT',
         statusNote: null,
         cardNumber,
+        memberNumber,
         password: await bcrypt.hash(password, 10),
         mustChangePassword: true,
         tokenVersion: { increment: 1 },
@@ -520,9 +560,9 @@ export class ClubMembersService {
       lines: [
         'Your application to the Monk Loyalty Club has been approved.',
         `Sign in with your ${updated.email ? 'email' : 'phone number'} and the temporary password below. You will be asked to choose your own password.`,
-        `To activate your membership, pay the registration fee of UGX ${charge.base.toLocaleString('en-US')} in the app.`,
+        `To activate your membership, pay for your initial Monk Package (UGX ${charge.base.toLocaleString('en-US')}) in the app.`,
       ],
-      facts: { 'Card number': cardNumber, 'Sign in with': updated.email ?? updated.phone1, 'Temporary password': password },
+      facts: { 'Member number': String(memberNumber), 'Card number': cardNumber, 'Sign in with': updated.email ?? updated.phone1, 'Temporary password': password },
     });
     return {
       status: 200,
