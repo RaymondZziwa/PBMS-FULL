@@ -14,7 +14,7 @@ const AuthLayout = ({ children, wide }: { children: ReactNode; wide?: boolean })
       </div>
       <div className="relative">
         <p className="m-0 text-sm font-semibold uppercase tracking-[0.2em] text-white/60">{CLUB_NAME}</p>
-        <p className="m-0 mt-1 font-display text-base italic text-white/80">{CLUB_TAGLINE}</p>
+        <p className="m-0 mt-1 font-display text-base text-white/80">{CLUB_TAGLINE}</p>
         <h1 className="m-0 mt-3 font-display text-4xl font-semibold leading-tight">The loyalty club for our growers and partners.</h1>
         <p className="m-0 mt-4 max-w-md text-white/75">Track your supplies month by month, keep your membership card with you, and shop Prof Bioresearch products.</p>
       </div>
@@ -26,7 +26,7 @@ const AuthLayout = ({ children, wide }: { children: ReactNode; wide?: boolean })
           <Logo className="h-9" />
           <span className="leading-tight">
             <span className="block font-display font-semibold">{CLUB_NAME}</span>
-            <span className="block text-xs italic text-ink-muted">{CLUB_TAGLINE}</span>
+            <span className="block text-xs text-ink-muted">{CLUB_TAGLINE}</span>
           </span>
         </div>
         <ThemeToggle />

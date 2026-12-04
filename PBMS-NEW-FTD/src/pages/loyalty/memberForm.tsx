@@ -89,6 +89,13 @@ const MemberForm = ({ open, member, onClose, onSaved, onCreated }: Props) => {
   const subs = useMemo(() => subCountiesOf(f.district ?? "", f.county ?? "").map((s) => ({ value: s, label: s })), [f.district, f.county]);
   const countries = useMemo(() => COUNTRIES.map((c) => ({ value: c, label: c })), []);
   const err = (field: string) => (error?.field === field ? error.message : null);
+  const focusMemberNumber = () => {
+    requestAnimationFrame(() => {
+      const input = document.getElementById("club-member-number");
+      input?.scrollIntoView({ behavior: "smooth", block: "center" });
+      input?.focus({ preventScroll: true });
+    });
+  };
 
   const pickFiles = (list: FileList | null, image: boolean) => {
     const files = [...(list ?? [])];
@@ -104,7 +111,11 @@ const MemberForm = ({ open, member, onClose, onSaved, onCreated }: Props) => {
     if (f.idType === "OTHER") need.push(["idTypeOther", "Say which ID document it is"]);
     const missing = need.find(([k]) => !(f[k] ?? "").trim());
     if (missing) return setError({ field: missing[0], message: missing[1] });
-    if (!memberNumber.trim()) return setError({ field: "memberNumber", message: "Enter their member number (e.g. 111)" });
+    if (!memberNumber.trim()) {
+      setError({ field: "memberNumber", message: "Enter their member number (e.g. 111)" });
+      focusMemberNumber();
+      return;
+    }
     const ok = await confirm({
       title: `Add ${f.firstName} ${f.surname} to the club?`,
       message: feePaid
@@ -124,7 +135,10 @@ const MemberForm = ({ open, member, onClose, onSaved, onCreated }: Props) => {
       onClose();
     } catch (e2) {
       const data = (e2 as { response?: { data?: { field?: string; message?: string } } })?.response?.data;
-      if (data?.message) setError({ field: data.field, message: data.message });
+      if (data?.message) {
+        setError({ field: data.field, message: data.message });
+        if (data.field === "memberNumber") focusMemberNumber();
+      }
     } finally {
       setSaving(false);
     }
@@ -177,7 +191,7 @@ const MemberForm = ({ open, member, onClose, onSaved, onCreated }: Props) => {
               <div className="sm:col-span-2 lg:col-span-3">
                 <Toggle label="Initial Monk Package already paid" description={feePaid ? "The membership is active immediately." : "They'll pay for it in the club app to activate."} checked={feePaid} onChange={setFeePaid} />
               </div>
-              <TextField label="Member number" required inputMode="numeric" value={memberNumber} onChange={(v) => { setMemberNumber(v.replace(/\D/g, "").slice(0, 7)); setError(null); }} error={err("memberNumber")} hint={suggested ? `Their existing number, or the next free one: ${suggested}` : "Their club member number, e.g. 111"} />
+              <TextField className="sm:col-span-2 lg:col-span-3" id="club-member-number" label="Member number" required inputMode="numeric" value={memberNumber} onChange={(v) => { setMemberNumber(v.replace(/\D/g, "").slice(0, 7)); setError(null); }} error={err("memberNumber")} placeholder="e.g. 111" hint={suggested ? `Their existing number, or the next free one: ${suggested}` : "Enter their existing club member number"} />
               {feePaid && <DatePicker label="Member since" value={memberSince} max={today()} onChange={setMemberSince} hint="Leave empty for today" error={err("memberSince")} />}
               <TextField label="Existing card number" value={cardNumber} onChange={(v) => { setCardNumber(v.toUpperCase()); setError(null); }} hint="Leave empty to give a new PBMC number" error={err("cardNumber")} maxLength={20} />
               <div>

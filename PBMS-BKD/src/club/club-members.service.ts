@@ -212,6 +212,7 @@ export class ClubMembersService {
         throw new BadRequestException('The form could not be read. Please try again.');
       }
       if (body.agree !== true) throw fail('agree', 'Please confirm the information is true and that you accept the terms');
+      if (!cleanText(body.profession, 120)) throw fail('profession', 'Enter your profession or occupation');
       const { data, kin } = this.validateProfile(body);
       await this.assertUnique(data);
       const labels = Array.isArray(body.attachmentLabels) ? body.attachmentLabels : [];

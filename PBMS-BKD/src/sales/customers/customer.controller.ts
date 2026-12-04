@@ -18,12 +18,12 @@ import {
 } from 'src/dto/client.dto';
 import { ClientService } from './customer.service';
 import { FilesInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
-import { join, extname } from 'path';
+import { memoryStorage } from 'multer';
 import { CreateClientAccountDto, DepositDto } from 'src/dto/patientAccount.dto';
 import { ClientAccountService } from './customerAccounts.service';
-import { RequirePermissions } from 'src/auth/decorators';
-import { PERMISSIONS } from 'src/auth/permissions';
+import { CurrentUser, RequirePermissions } from 'src/auth/decorators';
+import { PERMISSIONS, type AuthenticatedUser } from 'src/auth/permissions';
+import { MAX_FILE_BYTES, MAX_FILES } from 'src/prescriptions/prescription-files';
 
 @Controller('api/clients')
 @RequirePermissions(PERMISSIONS.SALES, PERMISSIONS.PRESCRIPTIONS, PERMISSIONS.EXHIBITION)
@@ -63,38 +63,16 @@ export class ClientController {
     return this.clientService.remove(Number(id));
   }
 
+  /** Older PBPD builds. The prescriber is the signed-in employee, not a form value. */
   @Post('upload-prescription/:id')
-  @UseInterceptors(
-    FilesInterceptor('files', 10, {
-      storage: diskStorage({
-        destination: join(process.cwd(), 'uploads/prescription'),
-        filename: (req, file, cb) => {
-          const uniqueSuffix =
-            Date.now() + '-' + Math.round(Math.random() * 1e9);
-          const ext = extname(file.originalname);
-          cb(null, `prescription-${uniqueSuffix}${ext}`);
-        },
-      }),
-      fileFilter: (req, file, cb) => {
-        if (!file.mimetype.match(/\/(jpg|jpeg|png|gif)$/)) {
-          cb(new Error('Only image files are allowed!'), false);
-        } else {
-          cb(null, true);
-        }
-      },
-      limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB per file
-    }),
-  )
+  @UseInterceptors(FilesInterceptor('files', MAX_FILES, { storage: memoryStorage(), limits: { fileSize: MAX_FILE_BYTES, files: MAX_FILES } }))
   async uploadClientPrescriptions(
     @Param('id') id: string,
     @UploadedFiles() files: Express.Multer.File[],
-    @Body() body: { notes: string; prescribedBy: number },
+    @Body() body: { notes?: string },
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return await this.clientService.uploadPrescriptionImages(
-      Number(id),
-      files,
-      body,
-    );
+    return await this.clientService.uploadPrescriptionImages(Number(id), files, { notes: body?.notes ?? '', prescribedBy: user.id });
   }
 
   @Get('fetch-prescriptions/:id')
@@ -121,7 +99,6 @@ export class ClientController {
     @Param('id') id: string,
     @Body() dto: reviewPrescriptionDto,
   ) {
-    console.log(id, dto);
     return this.clientService.reviewPescription(Number(id), dto);
   }
 

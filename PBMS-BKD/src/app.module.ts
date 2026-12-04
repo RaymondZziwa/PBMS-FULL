@@ -7,6 +7,7 @@ import { RoleModule } from './roles/roles.module';
 import { CompanyModule } from './company-profile/profile.module';
 import { EventsModule } from './event/event.module';
 import { ClientModule } from './sales/customers/customer.module';
+import { PrescriptionsModule } from './prescriptions/prescriptions.module';
 import { ExhibitionModule } from './exhibition/exhibition.module';
 import { BankModule } from './chequeMgt/banks/bank.module';
 import { ChequeModule } from './chequeMgt/chequeMgt/chequeMgt.module';
@@ -45,6 +46,7 @@ import { PermissionsSyncService } from './auth/permissionsSync.service';
     RoleModule,
     EventsModule,
     ClientModule,
+    PrescriptionsModule,
     ExhibitionModule,
     BankModule,
     ChequeModule,

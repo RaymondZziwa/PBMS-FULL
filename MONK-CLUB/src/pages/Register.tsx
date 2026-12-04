@@ -64,6 +64,7 @@ const validate = (step: number, f: Form, docs: Doc[], agree: boolean, hasPhoto: 
     if (!f.title) e.title = "Choose a title";
     if (!f.surname.trim()) e.surname = "Enter your surname";
     if (!f.firstName.trim()) e.firstName = "Enter your first name";
+    if (!f.profession.trim()) e.profession = "Enter your profession or occupation";
     if (!f.idType) e.idType = "Choose your identification document";
     if (f.idType === "OTHER" && !f.idTypeOther.trim()) e.idTypeOther = "Say which document it is";
     const id = f.idNumber.replace(/\s+/g, "").toUpperCase();
@@ -186,7 +187,7 @@ const Register = () => {
       idType: f.idType,
       idTypeOther: f.idType === "OTHER" ? f.idTypeOther.trim() : undefined,
       idNumber: f.idNumber.replace(/\s+/g, "").toUpperCase(),
-      profession: f.profession,
+      profession: f.profession.trim(),
       ...f.address,
       phone1: f.phone1,
       phone2: f.phone2,
@@ -300,7 +301,7 @@ const Register = () => {
                 placeholder={f.idType === "NATIONAL_ID" ? "e.g. CM90012345ABCD" : ""}
               />
             )}
-            <TextInput label="Profession / occupation" value={f.profession} onChange={(v) => set("profession", v)} placeholder="e.g. Farmer, Teacher" />
+            <TextInput label="Profession / occupation" required value={f.profession} onChange={(v) => set("profession", v)} error={errors.profession} placeholder="e.g. Farmer, Teacher" />
           </div>
         )}
 

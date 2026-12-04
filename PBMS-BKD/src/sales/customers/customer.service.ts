@@ -5,6 +5,7 @@ import {
   UpdateClientDto,
 } from 'src/dto/client.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { savePrescriptionImages } from 'src/prescriptions/prescription-files';
 
 @Injectable()
 export class ClientService {
@@ -145,23 +146,13 @@ export class ClientService {
     files: Express.Multer.File[],
     dto: { notes: string; prescribedBy: number },
   ) {
-    if (!files || files.length === 0) {
-      throw new NotFoundException('No files uploaded');
-    }
-
-    // ✅ Verify client exists
-    const client = await this.prisma.client.findUnique({
-      where: { id: clientId },
-    });
-
+    const client = await this.prisma.client.findUnique({ where: { id: clientId }, select: { id: true } });
     if (!client) {
       throw new NotFoundException('Client not found');
     }
 
-    // ✅ Map file paths for JSON storage
-    const imagePaths = files.map(
-      (file) => `/uploads/prescription/${file.filename}`,
-    );
+    // Checked by content, saved under random names (src/prescriptions/prescription-files.ts)
+    const imagePaths = await savePrescriptionImages(files);
 
     // ✅ Save new prescription record
     const prescription = await this.prisma.clientPrescription.create({
@@ -169,7 +160,7 @@ export class ClientService {
         clientId,
         images: imagePaths,
         notes: dto.notes,
-        prescribedBy: parseInt(dto.prescribedBy.toString()),
+        prescribedBy: dto.prescribedBy,
       },
     });
 

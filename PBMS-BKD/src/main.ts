@@ -85,6 +85,11 @@ async function bootstrap() {
   // Behind nginx/PM2: use the client's real IP for rate limiting.
   app.set('trust proxy', 1);
   app.use(securityHeaders);
+  // Prescription photos are medical records: never public. Signed-in staff get
+  // them from /api/pbd/files/… (src/prescriptions). Must run before the static server.
+  app.use('/uploads/prescription', (_req: Request, res: Response) => {
+    res.status(404).json({ statusCode: 404, message: 'Not found' });
+  });
   app.use(rateLimit);
   app.use(cookieParser());
   // Close DB connections cleanly when PM2 restarts/stops the process

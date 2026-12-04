@@ -13,11 +13,12 @@ import ReviewModal from "./review";
 type Filter = "pending" | "reviewed" | "all";
 const PAGE = 20;
 
-/** Images are stored as a JSON array of "/uploads/prescription/…" paths. */
+/** Images are stored as "/uploads/prescription/…" paths; they are served (signed in only) from /api/pbd/files/…. */
 const imagesOf = (p: IClientPrescription): string[] => {
   const raw = p.images as unknown;
   const list = Array.isArray(raw) ? raw : typeof raw === "string" ? (() => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v : [raw]; } catch { return [raw]; } })() : [];
-  return list.filter((x): x is string => typeof x === "string" && !!x).map((u) => (u.startsWith("http") ? u : `${baseURL}${u}`));
+  return list.filter((x): x is string => typeof x === "string" && !!x).map((u) => u.replace(/^\/uploads\/prescription\//, "/api/pbd/files/"))
+    .map((u) => (u.startsWith("http") ? u : `${baseURL}${u}`));
 };
 const clientName = (p: IClientPrescription) => `${p.client?.firstName ?? ""} ${p.client?.lastName ?? ""}`.trim() || "Unknown client";
 const byName = (p: IClientPrescription) => `${p.employee?.firstName ?? ""} ${p.employee?.lastName ?? ""}`.trim() || "—";

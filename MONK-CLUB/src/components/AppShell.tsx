@@ -29,7 +29,7 @@ const AppShell = ({ children, title }: { children: ReactNode; title?: string }) 
           <span className="leading-tight">
             <span className="block font-display text-base font-semibold">Amatugunda</span>
             <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-ink-muted">Monk Club</span>
-            <span className="block text-[11px] italic text-ink-muted">{CLUB_TAGLINE}</span>
+            <span className="block text-[11px] text-ink-muted">{CLUB_TAGLINE}</span>
           </span>
           <nav className="ml-4 hidden gap-1 md:flex" aria-label="Main">
             {NAV.map((n) => (

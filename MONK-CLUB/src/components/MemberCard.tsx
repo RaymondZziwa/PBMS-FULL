@@ -26,7 +26,7 @@ const MemberCard = ({ m }: { m: Member }) => {
             <span className="leading-tight">
               <span className="block text-[13px] font-semibold">Amatugunda</span>
               <span className="block text-[10px] font-semibold uppercase tracking-[0.18em] text-white/75">Monk Club</span>
-              <span className="block text-[10px] italic text-white/70">{CLUB_TAGLINE}</span>
+              <span className="block text-[10px]  text-white/70">{CLUB_TAGLINE}</span>
             </span>
           </div>
           <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${active ? "bg-green-400/20 text-green-100" : "bg-white/15 text-white/80"}`}>{active ? "Active" : "Not active"}</span>
