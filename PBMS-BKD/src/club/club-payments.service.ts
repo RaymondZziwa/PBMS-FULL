@@ -12,7 +12,7 @@ import { MarzLedgerService } from 'src/payments/marz/marz-ledger.service';
 type MarzCallback = {
   event_type?: string;
   transaction?: { reference?: string; status?: string; provider_reference?: string };
-  collection?: { amount?: { total?: number | string } };
+  collection?: { amount?: number | string | { total?: number | string; raw?: number | string } };
 };
 
 const SUCCESS = ['completed', 'success', 'successful'];
@@ -21,8 +21,8 @@ const FAILED = ['failed', 'cancelled', 'canceled', 'rejected', 'expired'];
 /**
  * Club payments through MarzPay.
  *
- * The member pays fee + MarzPay % + service charge; only the fee goes into the
- * club wallet. A payment is credited once (the `credited` flag is flipped in
+ * The member pays exactly the price. The club wallet receives the price less
+ * the mobile money charge (default 4%: MarzPay 3% + service 1%), paid by the club. A payment is credited once (the `credited` flag is flipped in
  * the same transaction as the wallet update), so a repeated callback can't pay twice.
  *
  * MarzPay settings are shared with the rest of PBMS (see src/payments/marz/marz.client.ts).
@@ -91,7 +91,7 @@ export class ClubPaymentsService implements OnModuleInit {
   }
 
   /**
-   * Asks MarzPay to collect `base` + charges from the member's phone (or simulates it).
+   * Asks MarzPay to collect `base` (exactly, no charges added) from the member's phone (or simulates it).
    * Used for the registration fee and for marketplace orders.
    */
   async startCollection(m: ClubMember, opts: { purpose: 'REGISTRATION' | 'ORDER'; base: number; phoneInput: unknown; description: string; orderId?: number }) {
@@ -244,7 +244,8 @@ export class ClubPaymentsService implements OnModuleInit {
     // and check the amount. The reference is never shown to members, so it can't be guessed.
     const confirmed = await this.lookup(reference);
     if (confirmed) outcome = confirmed;
-    const paid = Number(body?.collection?.amount?.total);
+    const a = body?.collection?.amount;
+    const paid = Number(typeof a === 'object' && a !== null ? (a.raw ?? a.total) : a);
     if (outcome === 'success' && Number.isFinite(paid) && paid > 0 && paid + 0.5 < Number(payment.totalCharged)) {
       this.logger.error(`Club payment ${payment.id}: MarzPay reported ${paid}, expected ${payment.totalCharged}. Not credited.`);
       outcome = 'failed';
@@ -255,6 +256,7 @@ export class ClubPaymentsService implements OnModuleInit {
 
   /** Marks the payment and, on success, credits the wallet and activates the member, exactly once. */
   private async settle(reference: string, outcome: 'success' | 'failed', providerRef: string | null, source: string) {
+    let paidOrderId: number | null = null;
     const result = await this.prisma.$transaction(async (tx) => {
       const p = await tx.clubPayment.findUnique({ where: { reference } });
       if (!p || p.credited || p.status !== 'PENDING') return null;
@@ -271,6 +273,7 @@ export class ClubPaymentsService implements OnModuleInit {
       if (p.purpose === 'ORDER' && p.orderId) {
         await tx.clubOrder.updateMany({ where: { id: p.orderId }, data: { paid: true } });
         await tx.clubOrder.updateMany({ where: { id: p.orderId, status: 'AWAITING_PAYMENT' }, data: { status: 'PLACED' } });
+        paidOrderId = p.orderId;
         return true as const;
       }
       if (p.memberId && p.purpose === 'REGISTRATION') {
@@ -286,6 +289,17 @@ export class ClubPaymentsService implements OnModuleInit {
       await this.ledger.update({ reference }, outcome === 'success'
         ? { status: 'COMPLETED', settled: true, ...(providerRef && providerRef !== 'SIMULATED' ? { providerTransactionId: providerRef } : {}) }
         : { status: 'FAILED', settled: true, failureReason: 'The payment was not completed' });
+    }
+    // Monk Shop order paid: send the member their receipt.
+    if (paidOrderId) {
+      const o = await this.prisma.clubOrder.findUnique({ where: { id: paidOrderId }, include: { member: true } });
+      if (o?.member) {
+        void this.notifier.notify(o.member, {
+          subject: `Receipt ${o.receiptNumber ?? o.orderNumber}: payment received`,
+          lines: [`We received UGX ${Math.round(Number(o.total)).toLocaleString('en-US')} for your Monk Shop order ${o.orderNumber}. It is now being prepared.`],
+          facts: { 'Receipt number': o.receiptNumber ?? '—', 'Order number': o.orderNumber, 'Deliver to': o.deliveryAddress },
+        });
+      }
     }
     if (result && result !== 'failed' && result !== true) {
       forgetMember(result.id);

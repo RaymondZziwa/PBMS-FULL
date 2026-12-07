@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { FiCheck, FiPlus, FiPrinter, FiTrash2 } from 'react-icons/fi';
 import { useReactToPrint } from 'react-to-print';
 import useClients from '../../../hooks/sales/useClients';
@@ -75,6 +76,8 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
   }, [clients, pendingPhone]);
 
   const receiptRef = useRef<HTMLDivElement>(null);
+  // Receipt number from the server (MSG-2026-000123), printed on the receipt.
+  const [receiptNumber, setReceiptNumber] = useState<string | null>(null);
   const handlePrint = useReactToPrint({
     contentRef: receiptRef,
     documentTitle: `Receipt-${new Date().getTime()}`,
@@ -244,7 +247,10 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
     }
 
     try {
-      await apiRequest(SALESENDPOINTS.SERVICEPOS.complete_sale, 'POST', '', checkoutData);
+      const res = await apiRequest<{ data?: { receiptNumber?: string } }>(SALESENDPOINTS.SERVICEPOS.complete_sale, 'POST', '', checkoutData);
+      // Put the receipt number on the receipt before it prints (and before the form clears).
+      flushSync(() => setReceiptNumber(res?.data?.receiptNumber ?? null));
+      handlePrint();
 
       // Clear all form fields after successful sale
       setSelectedCustomer('');
@@ -252,7 +258,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
       setPaymentMethods([]); // Clear payment methods completely
       setNotes('');
       setAmountPaid(0);
-      handlePrint();
+      setReceiptNumber(null);
 
       onCompleteSale();
     } catch (error: any) {
@@ -416,6 +422,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
               user={user.lastName}
               paymentMethod={getPaymentMethodForReceipt()}
               transactionId={getTransactionIdForReceipt()}
+              receiptNumber={receiptNumber}
             />
           </div>
         </div>

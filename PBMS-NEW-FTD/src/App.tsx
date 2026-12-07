@@ -28,6 +28,8 @@ import ExhibitionManagement from './pages/exhibition/exhibitions';
 import ExhibitionExpensesManagement from './pages/exhibition/exhibitionExpenses';
 import ExpoStockMovementRecords from './pages/exhibition/inventory';
 import ExhibitionPOS from './pages/exhibition/exhibitionPos';
+import ExhibitionWorkspace from './pages/exhibition/workspace';
+import ReceiptLookup from './pages/sales/receipts';
 import BranchExpensesManagement from './pages/expenses';
 import CreditSalesManagement from './pages/sales/creditSales';
 import { useDispatch, useSelector } from 'react-redux';
@@ -433,6 +435,14 @@ function App() {
         }
       />
       <Route
+        path="/sales/receipts"
+        element={
+          <ProtectedRoute>
+            <ReceiptLookup />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/sales/pos"
         element={
           <ProtectedRoute>
@@ -524,6 +534,14 @@ function App() {
         element={
           <ProtectedRoute>
             <ExhibitionExpensesManagement />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/exhibitions/:id"
+        element={
+          <ProtectedRoute>
+            <ExhibitionWorkspace />
           </ProtectedRoute>
         }
       />

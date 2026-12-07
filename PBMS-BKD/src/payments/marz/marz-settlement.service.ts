@@ -77,7 +77,10 @@ export class MarzSettlementService {
     const confirmed = await this.lookup(row).catch(() => null);
     const status = confirmed?.status ?? claimed;
     if (!status) return { status: 'ignored' };
+    const money = body.collection?.amount ?? t.amount;
+    const reported = money == null ? null : Number(typeof money === 'object' ? (money.raw ?? money.total) : money);
     await this.apply(row, status, {
+      paidAmount: confirmed?.paidAmount ?? (Number.isFinite(reported) && (reported as number) > 0 ? reported : null),
       providerTransactionId: confirmed?.providerTransactionId ?? body.collection?.provider_transaction_id ?? body.disbursement?.provider_transaction_id ?? body.bill_payment?.provider_reference ?? null,
     });
     return { status: 'ok' };
@@ -85,11 +88,11 @@ export class MarzSettlementService {
 
   // ── Checking status ourselves ────────────────────────────
 
-  private async lookup(row: MarzTransaction): Promise<{ status: MarzStatus | null; providerTransactionId?: string | null; raw?: unknown } | null> {
+  private async lookup(row: MarzTransaction): Promise<{ status: MarzStatus | null; providerTransactionId?: string | null; raw?: unknown; paidAmount?: number | null } | null> {
     if (!this.marz.configured || !row.marzId) return null;
     if (row.kind === 'COLLECTION') {
       const r = await this.marz.collectionStatus(row.marzId);
-      return { status: r.status, providerTransactionId: r.providerTransactionId, raw: r.raw };
+      return { status: r.status, providerTransactionId: r.providerTransactionId, raw: r.raw, paidAmount: r.amount };
     }
     if (row.kind === 'SEND_MONEY') {
       const r = await this.marz.sendMoneyStatus(row.marzId);
@@ -114,7 +117,7 @@ export class MarzSettlementService {
     if (isFinal(row.status as MarzStatus) && row.settled) return row;
     try {
       const res = await this.lookup(row);
-      if (res?.status) await this.apply(row, res.status, { providerTransactionId: res.providerTransactionId ?? null, lastResponse: res.raw });
+      if (res?.status) await this.apply(row, res.status, { providerTransactionId: res.providerTransactionId ?? null, lastResponse: res.raw, paidAmount: res.paidAmount ?? null });
       else if (!row.marzId && Date.now() - row.createdAt.getTime() > 30 * 60_000) {
         await this.apply(row, 'FAILED', { failureReason: 'MarzPay never confirmed this transaction' });
       }
@@ -153,7 +156,7 @@ export class MarzSettlementService {
 
   // ── Applying a final status ──────────────────────────────
 
-  async apply(row: MarzTransaction, status: MarzStatus, extra: { providerTransactionId?: string | null; failureReason?: string | null; lastResponse?: unknown } = {}) {
+  async apply(row: MarzTransaction, status: MarzStatus, extra: { providerTransactionId?: string | null; failureReason?: string | null; lastResponse?: unknown; paidAmount?: number | null } = {}) {
     await this.ledger.update({ id: row.id }, {
       status,
       ...(extra.providerTransactionId ? { providerTransactionId: extra.providerTransactionId } : {}),
@@ -161,6 +164,11 @@ export class MarzSettlementService {
       ...(extra.lastResponse !== undefined ? { lastResponse: extra.lastResponse } : {}),
     });
     if (!isFinal(status)) return;
+    if (status === 'COMPLETED' && row.kind === 'COLLECTION' && extra.paidAmount != null && extra.paidAmount + 0.5 < Number(row.amount)) {
+      this.logger.error(`${row.reference}: MarzPay reports UGX ${extra.paidAmount}, expected ${Number(row.amount)}. Not completed.`);
+      await this.ledger.update({ id: row.id }, { status: 'FAILED', failureReason: `Only UGX ${extra.paidAmount.toLocaleString('en-US')} of UGX ${Number(row.amount).toLocaleString('en-US')} was paid` });
+      status = 'FAILED';
+    }
     if (!(await this.ledger.claim(row.id))) return; // already settled
 
     try {
@@ -194,10 +202,14 @@ export class MarzSettlementService {
     if (sale.saleStatus === 'SUCCESSFUL') return;
 
     const momo = payments.filter((p) => p.paymentMethod === 'MTN_MOMO' || p.paymentMethod === 'AIRTEL_MOMO').reduce((a, p) => a + Number(p.amount), 0);
+    // The business pays the mobile money charge: the wallet gets the payment less it.
+    // (Older sales charged the customer on top: amount = momo + charge, so nothing is deducted.)
+    const businessCharge = Math.max(0, Number(row.charge ?? 0) - Math.max(0, Number(row.amount) - momo));
+    const credit = Math.max(0, momo - businessCharge);
     const shortages: string[] = [];
     await this.prisma.$transaction(async (tx) => {
       const wallet = await tx.wallet.findFirst({ where: { isForSales: true } });
-      if (wallet && momo > 0) await tx.wallet.update({ where: { id: wallet.id }, data: { balance: { increment: momo } } });
+      if (wallet && credit > 0) await tx.wallet.update({ where: { id: wallet.id }, data: { balance: { increment: credit } } });
       await tx.sale.update({ where: { id: saleId }, data: { saleStatus: 'SUCCESSFUL' } });
       // The customer has paid, so the goods leave the store now.
       const items = (Array.isArray(sale.items) ? sale.items : []) as Array<{ id: number; unitId: number; quantity: number; name?: string }>;

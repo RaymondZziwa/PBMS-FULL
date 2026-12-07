@@ -1,49 +1,31 @@
-import {
-  Controller,
-  Post,
-  Body,
-  Get,
-  Param,
-  Put,
-  Delete,
-} from '@nestjs/common';
-import {
-  CreateExhibitionExpenseDto,
-  UpdateExhibitionExpenseDto,
-} from 'src/dto/exhibition.dto';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
+import { CurrentUser, RequirePermissions } from 'src/auth/decorators';
+import { PERMISSIONS, type AuthenticatedUser } from 'src/auth/permissions';
 import { ExhibitionExpensesService } from './exhibitionExpenses.service';
-import { RequirePermissions } from 'src/auth/decorators';
-import { PERMISSIONS } from 'src/auth/permissions';
 
-@Controller('api/exhibition-expenses')
+/** Expenses, always for one exhibition. */
+@Controller('api/exhibitions')
 @RequirePermissions(PERMISSIONS.EXHIBITION)
 export class ExhibitionExpensesController {
-  constructor(
-    private readonly exhibitionExpensesService: ExhibitionExpensesService,
-  ) {}
+  constructor(private readonly svc: ExhibitionExpensesService) {}
 
-  @Post('create')
-  create(@Body() dto: CreateExhibitionExpenseDto) {
-    return this.exhibitionExpensesService.create(dto);
+  @Patch('expenses/:expenseId')
+  update(@Param('expenseId', ParseIntPipe) expenseId: number, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.update(expenseId, body, user);
   }
 
-  @Get('fetch-all')
-  findAll() {
-    return this.exhibitionExpensesService.findAll();
+  @Delete('expenses/:expenseId')
+  remove(@Param('expenseId', ParseIntPipe) expenseId: number, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.remove(expenseId, user);
   }
 
-  @Get('fetch/:id')
-  findOne(@Param('id') id: string) {
-    return this.exhibitionExpensesService.findOne(Number(id));
+  @Get(':id/expenses')
+  list(@Param('id', ParseIntPipe) id: number, @Query() q: { category?: string; search?: string }) {
+    return this.svc.list(id, q);
   }
 
-  @Put('modify/:id')
-  update(@Param('id') id: string, @Body() dto: UpdateExhibitionExpenseDto) {
-    return this.exhibitionExpensesService.update(Number(id), dto);
-  }
-
-  @Delete('delete/:id')
-  remove(@Param('id') id: string) {
-    return this.exhibitionExpensesService.remove(Number(id));
+  @Post(':id/expenses')
+  create(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.create(id, body, user);
   }
 }

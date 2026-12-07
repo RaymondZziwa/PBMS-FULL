@@ -24,6 +24,7 @@ import { ManufacturingModule } from './manufacturing/manufacturing.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { FinanceModule } from './finance/finance.module';
 import { ClubModule } from './club/club.module';
+import { ReceiptsModule } from './receipts/receipts.module';
 import { MarzModule } from './payments/marz/marz.module';
 import { APP_GUARD } from '@nestjs/core';
 import { GlobalAuthGuard } from './guards/global-auth.guard';
@@ -63,6 +64,7 @@ import { PermissionsSyncService } from './auth/permissionsSync.service';
     MarzModule,
     FinanceModule,
     ClubModule,
+    ReceiptsModule,
   ],
   providers: [
     // Every route needs a signed-in user unless marked @Public(),

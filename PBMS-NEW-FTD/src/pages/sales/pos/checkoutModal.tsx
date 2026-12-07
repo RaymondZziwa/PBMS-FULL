@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { FiAlertCircle, FiCheck, FiPrinter, FiTrash2, FiUser } from 'react-icons/fi';
 import { useReactToPrint } from 'react-to-print';
 import useClients from '../../../hooks/sales/useClients';
@@ -37,7 +38,8 @@ const PAYMENT_METHOD_OPTIONS = [
   {value: 'PATIENT_ACCOUNT', label: 'Patient Account'}
 ];
 
-const chargePercentage = 0.05;
+/** Customers pay the price only: the business pays the mobile money charge (4%, taken off on the server). */
+const chargePercentage = 0;
     
 const CheckoutModal: React.FC<CheckoutModalProps> = ({
   visible,
@@ -80,6 +82,8 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
   }, [clients, pendingPhone]);
 
   const receiptRef = useRef<HTMLDivElement>(null);
+  // Receipt number from the server (RCP-2026-000123), printed on the receipt.
+  const [receiptNumber, setReceiptNumber] = useState<string | null>(null);
   const handlePrint = useReactToPrint({
     contentRef: receiptRef,
     documentTitle: `Receipt-${new Date().getTime()}`,
@@ -231,9 +235,10 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
     setShowPaymentModal(false);
     setPendingReference(null);
     
-    // Print receipt and complete sale
+    // Print receipt and complete sale (the receipt number was saved when the sale was created)
     handlePrint();
     onCompleteSale();
+    setReceiptNumber(null);
     
     // Reset form
     setSelectedCustomer('');
@@ -272,7 +277,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
     const storedStore = localStorage.getItem('posStore');
     const storeId = storedStore ? JSON.parse(storedStore).storeId : null;
 
-    // Calculate mobile money charges (8% only on mobile money payments)
+    // Mobile money total (no charge is added for the customer)
     const mobileMoneyMethods = paymentMethods.filter(method => 
       (method.type === 'AIRTEL_MOMO' || method.type === 'MTN_MOMO') && method.amount > 0
     );
@@ -309,9 +314,8 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
       servedBy: user?.id ? Number(user.id) : 0
     };
 
-    if (mobileMoneyTotal > 0) {
-      checkoutData.totalWithCharges = totalWithCharges;
-    }
+    // Not sent any more: the server takes the charge off what the business receives.
+    void totalWithCharges;
 
     if (hasMobileMoneyPayments() && phoneNumber.trim()) {
       checkoutData.phoneNumber = formatPhoneNumber(phoneNumber);
@@ -324,7 +328,10 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
     }
 
     try {
-      const res = await apiRequest(SALESENDPOINTS.POS.complete_sale, 'POST', '', checkoutData);
+      const res: any = await apiRequest(SALESENDPOINTS.POS.complete_sale, 'POST', '', checkoutData);
+      // Every sale gets a receipt number on the server; show it on the receipt.
+      const number: string | null = res?.data?.receiptNumber ?? res?.data?.sale?.receiptNumber ?? null;
+      flushSync(() => setReceiptNumber(number));
 
 
       // Check if this is a mobile money payment that needs confirmation
@@ -353,6 +360,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
         // For cash payments, complete immediately
         handlePrint();
         onCompleteSale();
+        setReceiptNumber(null);
         
         // Reset form
         setSelectedCustomer('');
@@ -504,7 +512,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 value={phoneNumber}
                 onChange={setPhoneNumber}
                 placeholder="07XX XXX XXX"
-                hint={`They'll get a prompt on their phone. A ${Math.round(chargePercentage * 100)}% mobile money charge is added.`}
+                hint="They'll get a prompt on their phone. No charge is added for the customer."
               />
             )}
 
@@ -526,7 +534,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
           <OrderSummary cart={cart}>
             <SummaryRow label="Total" value={ugx(total)} />
             {paymentStatus !== 'UNPAID' && <SummaryRow label="Paying now" value={ugx(amountPaid)} />}
-            {momo && <SummaryRow label="Mobile money charge" value={`+ ${ugx(charges)}`} />}
+            {momo && charges > 0 && <SummaryRow label="Mobile money charge" value={`+ ${ugx(charges)}`} />}
             {momo && <SummaryRow label="Customer pays" value={ugx(Number(amountPaid) + charges)} />}
             <SummaryRow strong label="Balance owed" value={ugx(balance)} tone={balance > 0 ? 'warn' : 'good'} />
             {paymentStatus !== 'UNPAID' && paymentMethods.length > 0 && (
@@ -551,6 +559,7 @@ const CheckoutModal: React.FC<CheckoutModalProps> = ({
               user={user.lastName}
               paymentMethod={getPaymentMethodForReceipt()}
               transactionId={getTransactionIdForReceipt()}
+              receiptNumber={receiptNumber}
             />
           </div>
         </div>

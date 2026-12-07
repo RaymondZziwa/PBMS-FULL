@@ -1,44 +1,47 @@
-import {
-  Controller,
-  Get,
-  Post,
-  Body,
-  Put,
-  Param,
-  Delete,
-} from '@nestjs/common';
-import { ExhibitionCreateSaleDto, UpdateSaleDto } from 'src/dto/pos.dto';
+import { Body, Controller, Get, Param, ParseIntPipe, Post, Query } from '@nestjs/common';
+import { CurrentUser, RequirePermissions } from 'src/auth/decorators';
+import { PERMISSIONS, type AuthenticatedUser } from 'src/auth/permissions';
 import { ExhibitionSalesService } from './exhibitionSale.service';
-import { RequirePermissions } from 'src/auth/decorators';
-import { PERMISSIONS } from 'src/auth/permissions';
 
-@Controller('api/exhibition-sales')
+/** The exhibition till and its sales. */
+@Controller('api/exhibitions')
 @RequirePermissions(PERMISSIONS.EXHIBITION)
 export class ExhibitionSalesController {
-  constructor(private readonly salesService: ExhibitionSalesService) {}
+  constructor(private readonly svc: ExhibitionSalesService) {}
 
-  @Post('create')
-  async create(@Body() createSaleDto: ExhibitionCreateSaleDto) {
-    return this.salesService.create(createSaleDto);
+  /** Open exhibitions this person can sell at. */
+  @Get('pos/mine')
+  myTills(@CurrentUser() user: AuthenticatedUser) {
+    return this.svc.myTills(user);
   }
 
-  @Get('fetch-all')
-  async findAll() {
-    return this.salesService.findAll();
+  @Get('sales/:saleId')
+  one(@Param('saleId', ParseIntPipe) saleId: number) {
+    return this.svc.one(saleId);
   }
 
-  @Get('fetch/:id')
-  async findOne(@Param('id') id: string) {
-    return this.salesService.findOne(Number(id));
+  @Post('sales/:saleId/payments')
+  addPayment(@Param('saleId', ParseIntPipe) saleId: number, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.addPayment(saleId, body, user);
   }
 
-  @Put('modify/:id')
-  async update(@Param('id') id: string, @Body() updateSaleDto: UpdateSaleDto) {
-    return this.salesService.update(Number(id), updateSaleDto);
+  @Post('sales/:saleId/void')
+  voidSale(@Param('saleId', ParseIntPipe) saleId: number, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.voidSale(saleId, body, user);
   }
 
-  @Delete('delete/:id')
-  async remove(@Param('id') id: string) {
-    return this.salesService.remove(Number(id));
+  @Get(':id/pos')
+  catalog(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.catalog(id, user);
+  }
+
+  @Get(':id/sales')
+  list(@Param('id', ParseIntPipe) id: number, @Query() q: { search?: string; status?: string; page?: string; voided?: string }) {
+    return this.svc.list(id, q);
+  }
+
+  @Post(':id/sales')
+  create(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.create(id, body, user);
   }
 }

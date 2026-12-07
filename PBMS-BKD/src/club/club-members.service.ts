@@ -561,7 +561,7 @@ export class ClubMembersService {
       lines: [
         'Your application to the Monk Loyalty Club has been approved.',
         `Sign in with your ${updated.email ? 'email' : 'phone number'} and the temporary password below. You will be asked to choose your own password.`,
-        `To activate your membership, pay for your initial Monk Package (UGX ${charge.base.toLocaleString('en-US')}) in the app.`,
+        `To activate your membership, pay for your initial Monk Package (UGX ${charge.total.toLocaleString('en-US')}) in the app.`,
       ],
       facts: { 'Member number': String(memberNumber), 'Card number': cardNumber, 'Sign in with': updated.email ?? updated.phone1, 'Temporary password': password },
     });

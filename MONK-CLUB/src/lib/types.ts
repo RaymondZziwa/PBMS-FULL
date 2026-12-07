@@ -36,7 +36,8 @@ export type Member = {
   registrationCharge?: Charge;
 };
 
-export type Charge = { base: number; marzFee: number; serviceFee: number; total: number };
+/** `total` is what the member pays (the price, no charges added). */
+export type Charge = { price?: number; base: number; marzFee: number; serviceFee: number; total: number };
 
 export type Payment = {
   id: number;
@@ -75,6 +76,8 @@ export type OrderStatus = "AWAITING_PAYMENT" | "PLACED" | "PROCESSING" | "DISPAT
 export type Order = {
   id: number;
   orderNumber: string;
+  /** Monk Shop receipt number, e.g. MCR-2026-000123. */
+  receiptNumber?: string | null;
   recipientName: string;
   deliveryPhone: string;
   deliveryAddress: string;

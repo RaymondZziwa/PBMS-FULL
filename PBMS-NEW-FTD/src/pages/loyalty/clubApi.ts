@@ -35,6 +35,8 @@ export type Member = {
   cardVersion?: number;
   /** How often the card's QR code was checked, and when last. */
   cardChecks?: number;
+  /** Signed code in the card's QR. */
+  cardCode?: string | null;
   cardCheckedAt?: string | null;
   mustChangePassword: boolean;
   approvedAt?: string | null;
@@ -93,6 +95,8 @@ export type OrderStatus = "AWAITING_PAYMENT" | "PLACED" | "PROCESSING" | "DISPAT
 export type ClubOrder = {
   id: number;
   orderNumber: string;
+  /** Monk Shop receipt number, e.g. MCR-2026-000123. */
+  receiptNumber: string | null;
   memberId: number | null;
   memberName: string;
   cardNumber: string | null;

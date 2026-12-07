@@ -15,7 +15,7 @@ type Payout = { id: number; amount: number; description?: string | null; status:
 type WalletData = {
   wallet: { id: number; name: string; balance: number };
   totals: { received: number; marzFees: number; serviceFees: number; charged: number; successfulPayments: number; paidOut: number };
-  fees: { registration: number; marzPercent: number; service: number };
+  fees: { registration: number; feePercent: number };
   payments: { rows: Payment[]; total: number; page: number; pageSize: number };
   payouts: Payout[];
   channels: Channel[];
@@ -85,7 +85,7 @@ const ClubWallet = () => {
     <div className="mx-auto max-w-6xl font-inter">
       <PageHeader
         title="Club wallet"
-        description={`Members pay ${money(data.fees.registration)} + ${data.fees.marzPercent}% MarzPay charge + ${money(data.fees.service)} service charge. Only the ${money(data.fees.registration)} comes into this wallet.`}
+        description={`Members pay ${money(data.fees.registration)} for the initial Monk Package, with no charges added. The club pays the ${data.fees.feePercent}% mobile money charge, so each payment comes into this wallet less ${data.fees.feePercent}% (older payments, made before this change, came in whole).`}
         actions={<Button icon={<FiSend aria-hidden="true" />} onClick={() => { setErr(null); setSending(true); }} disabled={data.wallet.balance < 1000}>Send to bank</Button>}
       />
 
@@ -93,7 +93,7 @@ const ClubWallet = () => {
         <StatTile label="Balance" value={money(data.wallet.balance)} hint="Available to send" />
         <StatTile label="Received" value={money(data.totals.received)} hint={`${data.totals.successfulPayments} payment(s)`} />
         <StatTile label="Sent to bank" value={money(data.totals.paidOut)} />
-        <StatTile label="Charges paid by members" value={money(data.totals.marzFees + data.totals.serviceFees)} hint={`MarzPay ${money(data.totals.marzFees)} · service ${money(data.totals.serviceFees)}`} />
+        <StatTile label="Mobile money charges" value={money(data.totals.marzFees + data.totals.serviceFees)} hint={`MarzPay ${money(data.totals.marzFees)} · service ${money(data.totals.serviceFees)}`} />
       </div>
 
       {!data.transfersConfigured && (
@@ -114,7 +114,7 @@ const ClubWallet = () => {
                   <th className="px-3 py-2.5 font-semibold">Date</th>
                   <th className="px-3 py-2.5 font-semibold">Member</th>
                   <th className="px-3 py-2.5 font-semibold">Phone</th>
-                  <th className="px-3 py-2.5 text-right font-semibold">Charged</th>
+                  <th className="px-3 py-2.5 text-right font-semibold">Paid</th>
                   <th className="px-3 py-2.5 text-right font-semibold">MarzPay</th>
                   <th className="px-3 py-2.5 text-right font-semibold">Service</th>
                   <th className="px-3 py-2.5 text-right font-semibold">To wallet</th>

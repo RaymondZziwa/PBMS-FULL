@@ -13,6 +13,8 @@ interface PrintableContentProps {
   transactionId?: string;
   status: string;
   balance: number;
+  amountPaid?: number;
+  receiptNumber?: string | null;
 }
 
 /** Massage services receipt. */
@@ -31,6 +33,7 @@ export class PrintableContent extends React.Component<PrintableContentProps> {
         status={p.status}
         balance={p.balance}
         servedBy={p.user}
+        receiptNumber={p.receiptNumber}
       />
     );
   }

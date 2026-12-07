@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { FiChevronDown, FiPackage } from "react-icons/fi";
+import { FiChevronDown, FiPackage, FiPrinter } from "react-icons/fi";
 import AppShell from "../components/AppShell";
 import { Alert, Badge, Button, Modal, Spinner, TextInput, cx } from "../components/ui";
 import { api } from "../lib/api";
 import { dateTime, phone as fmtPhone, ugx } from "../lib/format";
 import type { Order, OrderStatus, Payment } from "../lib/types";
 import { usePaymentPoll } from "../lib/usePaymentPoll";
+import { useAuth } from "../lib/auth";
+import { printReceipt } from "../lib/receipt";
 
 export const ORDER_STATUS: Record<OrderStatus, { label: string; tone: "good" | "bad" | "warn" | "brand" | "neutral" }> = {
   AWAITING_PAYMENT: { label: "Not paid", tone: "warn" },
@@ -21,6 +23,7 @@ const STEPS: OrderStatus[] = ["PLACED", "PROCESSING", "DISPATCHED", "DELIVERED"]
 
 /** The member's orders, with progress, payment and cancel. */
 const Orders = () => {
+  const { member } = useAuth();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
@@ -94,6 +97,7 @@ const Orders = () => {
                       <Badge tone={st.tone}>{st.label}</Badge>
                     </span>
                     <span className="mt-0.5 block text-sm text-ink-muted">{dateTime(o.createdAt)} · {o.items.reduce((a, i) => a + i.qty, 0)} item(s)</span>
+                    {o.receiptNumber && <span className="block font-mono text-xs text-ink-muted">Receipt {o.receiptNumber}</span>}
                   </span>
                   <span className="text-right">
                     <span className="block font-semibold tabular-nums">{ugx(o.total)}</span>
@@ -123,6 +127,11 @@ const Orders = () => {
                     </ul>
                     <p className="m-0 mt-3 text-sm text-ink-muted">Deliver to {o.recipientName}, {fmtPhone(o.deliveryPhone)} · {o.deliveryAddress}</p>
                     <div className="mt-4 flex flex-wrap gap-2">
+                      {o.status !== "CANCELLED" && (
+                        <Button size="sm" variant="secondary" icon={<FiPrinter aria-hidden="true" />} onClick={() => printReceipt(o, { name: member ? `${member.title} ${member.name}` : o.recipientName, cardNumber: member?.cardNumber })}>
+                          Receipt
+                        </Button>
+                      )}
                       {o.status === "AWAITING_PAYMENT" && !o.paid && <Button size="sm" onClick={() => { setPayFor(o); setPhone(""); poll.reset(); }}>Pay now</Button>}
                       {["AWAITING_PAYMENT", "PLACED"].includes(o.status) && !o.paid && <Button size="sm" variant="secondary" onClick={() => setCancel(o)}>Cancel order</Button>}
                     </div>

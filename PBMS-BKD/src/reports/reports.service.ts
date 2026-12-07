@@ -1999,7 +1999,8 @@ export class ReportService {
 
     // Get sales data for the specified exhibition stores
     const exhibitionSales = await this.prisma.exhibitionSales.findMany({
-      where: whereCondition,
+      // Voided sales don't count.
+      where: { ...whereCondition, voided: false },
       include: {
         exhibitionStore: {
           select: {
@@ -2114,7 +2115,8 @@ export class ReportService {
 
     // Get sales data
     const sales = await this.prisma.exhibitionSales.findMany({
-      where: whereCondition,
+      // Voided sales don't count.
+      where: { ...whereCondition, voided: false },
       include: {
         exhibitionStore: {
           select: {

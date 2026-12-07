@@ -8,7 +8,7 @@ import { api, ApiError } from "../lib/api";
 import { useCart } from "../lib/cart";
 import { phone as fmtPhone, ugx } from "../lib/format";
 import type { Order, Payment, PaymentMethod, Shop } from "../lib/types";
-import { serviceCharge, usePaymentPoll } from "../lib/usePaymentPoll";
+import { usePaymentPoll } from "../lib/usePaymentPoll";
 import { normalisePhone } from "../lib/validate";
 
 const METHODS: Array<{ value: PaymentMethod; title: string; text: string; icon: typeof FiSmartphone }> = [
@@ -50,7 +50,8 @@ const Cart = () => {
   const subtotal = cart.lines.reduce((a, l) => a + l.price * l.qty, 0);
   const total = cart.lines.reduce((a, l) => a + l.clubPrice * l.qty, 0);
   const discount = subtotal - total;
-  const charge = method === "MOBILE_MONEY" && shop ? serviceCharge(total, shop.mobileMoneyCharge) : 0;
+  // Members pay the price only: the club pays the mobile money charge.
+  const charge = 0;
 
   const check = () => {
     const e: Record<string, string> = {};
@@ -118,6 +119,7 @@ const Cart = () => {
               </span>
               <h1 className="m-0 mt-4 font-display text-2xl font-semibold">{failed || payError ? "Order saved, not paid yet" : "Order placed"}</h1>
               <p className="m-0 mt-2 text-ink-muted">Order <strong className="font-mono text-ink">{placed.orderNumber}</strong> · {ugx(placed.total)}</p>
+              {placed.receiptNumber && <p className="m-0 mt-1 text-sm text-ink-muted">Receipt number <strong className="font-mono text-ink">{placed.receiptNumber}</strong></p>}
               <p className="m-0 mt-2 text-sm text-ink-muted">
                 {failed || payError
                   ? payError ?? "The mobile money payment didn't go through. You can try again from My orders."

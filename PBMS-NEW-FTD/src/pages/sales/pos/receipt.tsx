@@ -13,6 +13,7 @@ interface PrintableContentProps {
   transactionId?: string;
   status: string;
   balance: number;
+  receiptNumber?: string | null;
 }
 
 /** Shop receipt (printed with react-to-print, so it stays a class component). */
@@ -31,6 +32,7 @@ export class PrintableContent extends React.Component<PrintableContentProps> {
         status={p.status}
         balance={p.balance}
         servedBy={p.user}
+        receiptNumber={p.receiptNumber}
       />
     );
   }

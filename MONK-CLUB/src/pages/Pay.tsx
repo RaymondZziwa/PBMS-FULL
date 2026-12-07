@@ -91,9 +91,7 @@ const Pay = () => {
                 ["Member number", member.memberNumber ? String(member.memberNumber) : "—"],
                 ["Name", `${member.title} ${member.name}`],
                 ["For", "Initial Monk Package"],
-                ["Amount", ugx(payment.baseAmount)],
-                ["Service charge", ugx(payment.marzFee + payment.serviceFee)],
-                ["Total paid", ugx(payment.totalCharged)],
+                ["Amount paid", ugx(payment.totalCharged)],
                 ["Paid from", fmtPhone(payment.phone)],
                 ["Date", dateTime(payment.completedAt ?? payment.createdAt)],
               ].map(([k, v]) => (
@@ -111,9 +109,9 @@ const Pay = () => {
               <dl className="card mt-6 divide-y divide-line">
                 {[
                   ...(member.memberNumber ? [["Member number", String(member.memberNumber)]] : []),
-                  ["Initial Monk Package", ugx(c.base)],
-                  // Mobile money (3%) and service charges are shown as one line.
-                  ["Service charge", ugx(c.marzFee + c.serviceFee)],
+                  ["Initial Monk Package", ugx(c.total)],
+                  // No charges are added: the club pays the mobile money charge.
+                  ["Mobile money charges", "None"],
                 ].map(([k, v]) => (
                   <div key={k} className="flex justify-between px-4 py-3 text-[15px]"><dt className="text-ink-muted">{k}</dt><dd className="m-0 tabular-nums">{v}</dd></div>
                 ))}

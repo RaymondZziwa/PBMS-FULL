@@ -7,6 +7,7 @@ import { readCardCode, signatureMatches } from './club-card';
 import { ClubNotifyService } from './club-notify.service';
 import { ClubPaymentsService } from './club-payments.service';
 import { cleanText, clubFees, fullName, normalisePhone } from './club.constants';
+import { nextReceiptNumber, RECEIPT_SERIES } from 'src/receipts/receipt-numbers';
 
 const PAYMENT_METHODS: ClubPaymentMethod[] = ['CASH', 'ON_DELIVERY', 'MOBILE_MONEY'];
 const MAX_LINES = 50;
@@ -59,7 +60,7 @@ export class ClubShopService {
 
   async getSettings() {
     const [s, stores] = await Promise.all([this.settings(), this.prisma.store.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } })]);
-    return { status: 200, data: { ...s, stores, mobileMoneyCharge: { percent: clubFees().marzPercent, fixed: clubFees().service } }, message: 'Club settings' };
+    return { status: 200, data: { ...s, stores, mobileMoneyCharge: { percent: 0, fixed: 0 }, clubFeePercent: clubFees().feePercent }, message: 'Club settings' };
   }
 
   async saveSettings(body: { discountPercent?: unknown; storeId?: unknown }, staffId: number) {
@@ -126,7 +127,8 @@ export class ClubShopService {
         categories: [...categories].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
         defaultAddress: { recipientName: fullName(m), phone: m.phone1, address: defaultAddress(m) },
         // Mobile money adds a service charge: percent of the total (rounded up) + a fixed amount.
-        mobileMoneyCharge: { percent: clubFees().marzPercent, fixed: clubFees().service },
+        // Members pay the price only; the club pays the mobile money charge.
+        mobileMoneyCharge: { percent: 0, fixed: 0 },
       },
       message: 'Marketplace',
     };
@@ -212,9 +214,11 @@ export class ClubShopService {
     const discountAmount = round((subtotal * s.discountPercent) / 100);
     const total = round(subtotal - discountAmount);
 
-    let order = await this.prisma.clubOrder.create({
+    // The receipt number is taken in the same transaction, so no two orders share one.
+    let order = await this.prisma.$transaction(async (tx) => tx.clubOrder.create({
       data: {
         orderNumber: this.orderNumber(),
+        receiptNumber: await nextReceiptNumber(tx, RECEIPT_SERIES.CLUB),
         memberId: m.id,
         memberName: fullName(m),
         cardNumber: m.cardNumber,
@@ -232,7 +236,7 @@ export class ClubShopService {
         items: { create: lines },
       },
       include: { items: true },
-    });
+    }));
 
     let payment: unknown = null;
     if (method === 'MOBILE_MONEY') {
@@ -248,7 +252,7 @@ export class ClubShopService {
       void this.notifier.notify(m, {
         subject: `Order ${order.orderNumber} received`,
         lines: [`Thank you for your order of ${money(total)}.`, method === 'CASH' ? 'Please pay in cash when you collect or receive it.' : 'Please pay when it is delivered.'],
-        facts: { 'Order number': order.orderNumber, 'Deliver to': deliveryAddress },
+        facts: { 'Order number': order.orderNumber, 'Receipt number': order.receiptNumber ?? '—', 'Deliver to': deliveryAddress },
       });
     }
     return { status: 201, data: { order: this.shapeOrder(order), payment }, message: 'Order placed' };
@@ -285,7 +289,7 @@ export class ClubShopService {
     const s = cleanText(q.search, 80);
     const where: Prisma.ClubOrderWhereInput = {
       ...(status ? { status } : {}),
-      ...(s ? { OR: [{ orderNumber: { contains: s.toUpperCase() } }, { memberName: { contains: s } }, { cardNumber: { contains: s.toUpperCase() } }, { recipientName: { contains: s } }] } : {}),
+      ...(s ? { OR: [{ orderNumber: { contains: s.toUpperCase() } }, { receiptNumber: { contains: s.toUpperCase() } }, { memberName: { contains: s } }, { cardNumber: { contains: s.toUpperCase() } }, { recipientName: { contains: s } }] } : {}),
     };
     const page = Math.max(1, Number(q.page) || 1);
     const take = 25;

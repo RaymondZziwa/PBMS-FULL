@@ -14,6 +14,8 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { randomUUID } from 'crypto';
 import { MarzClient, MarzError, toE164 } from 'src/payments/marz/marz.client';
 import { MarzLedgerService } from 'src/payments/marz/marz-ledger.service';
+import { businessFee } from 'src/payments/marz/fees';
+import { nextReceiptNumber, RECEIPT_SERIES } from 'src/receipts/receipt-numbers';
 
 @Injectable()
 export class SalesService {
@@ -93,9 +95,12 @@ export class SalesService {
         }
       }
 
-      // The customer pays the mobile money part plus its charge (worked out by the till).
-      const charge = Math.max(0, Math.round((Number(totalWithCharges) || 0) - (Number(total) || 0)));
-      const toCollect = Math.round(momoTotal + charge);
+      // The customer pays only the mobile money part. The charge (default 4%) is the
+      // business's: it is taken off what reaches the sales wallet (payments/marz/fees.ts).
+      void totalWithCharges; // older tills still send it; ignored
+      const fee = businessFee(momoTotal);
+      const charge = fee.total;
+      const toCollect = fee.paid;
       const reference = randomUUID();
       const customer = customerId ? await this.prisma.client.findUnique({ where: { id: customerId }, select: { firstName: true, lastName: true } }).catch(() => null) : null;
       const entry = {
@@ -124,6 +129,7 @@ export class SalesService {
       const sale = await this.prisma.$transaction(async (tx) => {
         const createdSale = await tx.sale.create({
           data: {
+            receiptNumber: await nextReceiptNumber(tx, RECEIPT_SERIES.POS),
             clientId: customerId,
             servedBy,
             storeId,
@@ -181,7 +187,7 @@ export class SalesService {
 
       return {
         message: 'Mobile money request sent. The sale completes when the customer approves it on their phone.',
-        data: { sale, transaction: { reference, uuid: marz.uuid, status: marz.status } },
+        data: { sale, receiptNumber: sale.receiptNumber, transaction: { reference, uuid: marz.uuid, status: marz.status } },
         status: 200,
       };
     } else {
@@ -236,6 +242,7 @@ export class SalesService {
         // 4️⃣ Create sale record
         const sale = await tx.sale.create({
           data: {
+            receiptNumber: await nextReceiptNumber(tx, RECEIPT_SERIES.POS),
             clientId: customerId,
             servedBy,
             storeId,
@@ -272,7 +279,6 @@ export class SalesService {
           );
         }
 
-        console.log(sale.id);
         if (usePatientAcc && sale) {
           await tx.patientAccount.update({
             where: {
@@ -342,6 +348,16 @@ export class SalesService {
       data: sales,
       status: 200,
     };
+  }
+
+  /** A sale by its receipt number (RCP-2026-000123), for reprints and look-ups. */
+  async findByReceipt(receiptNumber: string) {
+    const sale = await this.prisma.sale.findUnique({
+      where: { receiptNumber: receiptNumber.trim().toUpperCase() },
+      include: { client: true, store: true, employee: { select: { id: true, firstName: true, lastName: true } }, SalePayments: true },
+    });
+    if (!sale) throw new NotFoundException(`No sale has receipt number ${receiptNumber}`);
+    return { status: 200, data: sale, message: 'Sale found' };
   }
 
   async findOne(id: number) {

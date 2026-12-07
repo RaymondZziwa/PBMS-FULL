@@ -41,6 +41,11 @@ export class SalesController {
     return this.salesService.findCreditSales(Number(id));
   }
 
+  @Get('receipt/:receiptNumber')
+  async findByReceipt(@Param('receiptNumber') receiptNumber: string) {
+    return this.salesService.findByReceipt(receiptNumber);
+  }
+
   @Get('fetch/:id')
   async findOne(@Param('id') id: string) {
     return this.salesService.findOne(Number(id));

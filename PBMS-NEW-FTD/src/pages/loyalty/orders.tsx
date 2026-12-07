@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
-import { FiCheck, FiChevronLeft, FiChevronRight, FiDollarSign, FiPackage, FiTruck, FiX } from "react-icons/fi";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useReactToPrint } from "react-to-print";
+import Receipt from "../../custom/receipt/Receipt";
+import { FiCheck, FiChevronLeft, FiChevronRight, FiDollarSign, FiPackage, FiPrinter, FiTruck, FiX } from "react-icons/fi";
 import { apiRequest } from "../../libs/apiConfig";
 import Button from "../../ui/Button";
 import Modal from "../../ui/Modal";
@@ -32,6 +34,8 @@ const ClubOrders = () => {
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const receiptRef = useRef<HTMLDivElement>(null);
+  const printReceipt = useReactToPrint({ contentRef: receiptRef, documentTitle: open?.receiptNumber ?? open?.orderNumber ?? "Receipt" });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -98,7 +102,7 @@ const ClubOrders = () => {
               </button>
             ))}
           </div>
-          <div className="lg:ml-auto lg:w-72"><SearchBox value={q} onChange={setQ} placeholder="Order no., member or card" label="Search orders" /></div>
+          <div className="lg:ml-auto lg:w-72"><SearchBox value={q} onChange={setQ} placeholder="Order or receipt no., member, card" label="Search orders" /></div>
         </div>
 
         {loading && !data ? (
@@ -112,7 +116,7 @@ const ClubOrders = () => {
                 <button type="button" onClick={() => setOpen(o)} className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-left hover:bg-surface-2">
                   <span className="min-w-[180px] flex-1">
                     <span className="flex items-center gap-2"><span className="font-mono text-sm font-semibold text-brand-ink">{o.orderNumber}</span><Badge s={o.status} /></span>
-                    <span className="block truncate text-xs text-brand-muted">{o.memberName}{o.cardNumber ? ` · ${o.cardNumber}` : ""} · {when(o.createdAt)}</span>
+                    <span className="block truncate text-xs text-brand-muted">{o.receiptNumber ? `Receipt ${o.receiptNumber} · ` : ""}{o.memberName}{o.cardNumber ? ` · ${o.cardNumber}` : ""} · {when(o.createdAt)}</span>
                   </span>
                   <span className="hidden text-sm text-brand-muted sm:block">{o.items.reduce((a, i) => a + i.qty, 0)} item(s)</span>
                   <span className="text-right">
@@ -140,7 +144,7 @@ const ClubOrders = () => {
         onClose={() => { if (!busy) { setOpen(null); setCancelling(false); } }}
         size="lg"
         title={open ? `Order ${open.orderNumber}` : ""}
-        description={open ? `${when(open.createdAt)} · ${open.memberName}${open.cardNumber ? ` (${open.cardNumber})` : ""}` : undefined}
+        description={open ? `${open.receiptNumber ? `Receipt ${open.receiptNumber} · ` : ""}${when(open.createdAt)} · ${open.memberName}${open.cardNumber ? ` (${open.cardNumber})` : ""}` : undefined}
         footer={
           open && (cancelling ? (
             <>
@@ -150,6 +154,7 @@ const ClubOrders = () => {
           ) : (
             <>
               {NEXT_STATUS[open.status].includes("CANCELLED") && <Button variant="secondary" icon={<FiX aria-hidden="true" />} onClick={() => setCancelling(true)} className="mr-auto text-[#C0362C]">Cancel order</Button>}
+              <Button variant="ghost" icon={<FiPrinter aria-hidden="true" />} onClick={() => printReceipt()}>Print receipt</Button>
               {!open.paid && open.paymentMethod !== "MOBILE_MONEY" && open.status !== "CANCELLED" && <Button variant="secondary" icon={<FiDollarSign aria-hidden="true" />} onClick={() => markPaid(open)} loading={busy}>Mark paid</Button>}
               {NEXT_STATUS[open.status].filter((n) => n !== "CANCELLED").slice(0, 1).map((n) => {
                 const a = ACTION[n]!;
@@ -184,6 +189,9 @@ const ClubOrders = () => {
                 {open.statusNote && <p className="m-0 mt-2 text-sm text-brand-muted">Status note: {open.statusNote}</p>}
               </div>
               <aside className="space-y-4 text-sm">
+                {open.receiptNumber && (
+                  <div><p className="m-0 mb-1 text-xs font-semibold uppercase tracking-wider text-brand-muted">Receipt number</p><p className="m-0 font-mono font-semibold text-brand-ink">{open.receiptNumber}</p></div>
+                )}
                 <div><p className="m-0 mb-1 text-xs font-semibold uppercase tracking-wider text-brand-muted">Status</p><Badge s={open.status} /></div>
                 <div>
                   <p className="m-0 mb-1 text-xs font-semibold uppercase tracking-wider text-brand-muted">Payment</p>
@@ -201,6 +209,29 @@ const ClubOrders = () => {
           )
         )}
       </Modal>
+
+      {/* Printable receipt for the open order */}
+      <div style={{ display: "none" }}>
+        <div ref={receiptRef}>
+          {open && (
+            <Receipt
+              title="Monk Shop receipt"
+              subtitle={`Order ${open.orderNumber}`}
+              receiptNumber={open.receiptNumber}
+              date={open.createdAt}
+              client={`${open.memberName}${open.cardNumber ? ` (${open.cardNumber})` : ""}`}
+              lines={[
+                ...open.items.map((i) => ({ id: i.id, name: i.name, price: i.unitPrice, quantity: i.qty })),
+                ...(open.discountAmount > 0 ? [{ id: "discount", name: `Club discount (${open.discountPercent}%)`, price: -open.discountAmount, quantity: 1 }] : []),
+              ]}
+              total={open.total}
+              paymentMethod={PAY_METHOD[open.paymentMethod]}
+              status={open.paid ? "FULLY_PAID" : "UNPAID"}
+              balance={open.paid ? 0 : open.total}
+            />
+          )}
+        </div>
+      </div>
     </div>
   );
 };

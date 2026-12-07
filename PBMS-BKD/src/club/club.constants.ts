@@ -1,4 +1,5 @@
 import { randomInt } from 'crypto';
+import { businessFee, momoFeePercent } from 'src/payments/marz/fees';
 
 export const CLUB_TITLES = ['Hon', 'Dr', 'Prof', 'Mr', 'Mrs', 'Ms'] as const;
 export const CLUB_ID_TYPES = ['NATIONAL_ID', 'PASSPORT', 'OTHER'] as const;
@@ -10,21 +11,23 @@ export const MAX_ATTACHMENTS = 6;
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 
 /**
- * Registration fee and charges. Override in .env if they change:
- *   CLUB_REGISTRATION_FEE=50000   what the club wallet receives
- *   CLUB_MARZ_FEE_PERCENT=3       MarzPay's charge, % of the fee, paid by the member
- *   CLUB_SERVICE_FEE=1000         system service charge, paid by the member
+ * Registration fee. Override in .env if it changes:
+ *   CLUB_REGISTRATION_FEE=50000   what the member pays for the initial Monk Package
+ * Mobile money charges (default 4%) are paid by the club, not the member: see
+ * src/payments/marz/fees.ts (MOMO_FEE_PERCENT, MARZ_FEE_PERCENT).
  */
 export const clubFees = () => ({
   registration: Number(process.env.CLUB_REGISTRATION_FEE ?? 50000),
-  marzPercent: Number(process.env.CLUB_MARZ_FEE_PERCENT ?? 3),
-  service: Number(process.env.CLUB_SERVICE_FEE ?? 1000),
+  feePercent: momoFeePercent(),
 });
 
-/** What the member pays for a fee of `base`: base + MarzPay % (rounded up) + service charge. */
-export const chargeFor = (base: number, marzPercent = clubFees().marzPercent, service = clubFees().service) => {
-  const marzFee = Math.ceil((base * marzPercent) / 100);
-  return { base, marzFee, serviceFee: service, total: base + marzFee + service };
+/**
+ * A mobile money payment of `price`: the member pays exactly `price` (total);
+ * the club wallet receives `base` = price less the charge (MarzPay + service).
+ */
+export const chargeFor = (price: number) => {
+  const f = businessFee(price);
+  return { price: f.paid, total: f.paid, marzFee: f.marz, serviceFee: f.service, fee: f.total, base: f.net };
 };
 
 /** Loyalty card number, e.g. PBMC-26-048213. Uniqueness is enforced by the database. */

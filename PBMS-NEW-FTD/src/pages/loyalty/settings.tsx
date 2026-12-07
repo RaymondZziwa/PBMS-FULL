@@ -8,7 +8,7 @@ import { Card, PageHeader, SkeletonRows } from "../../ui/Page";
 import { useConfirm } from "../../ui/ConfirmDialog";
 import { CLUB } from "./clubApi";
 
-type Settings = { discountPercent: number; storeId: number | null; updatedAt: string | null; stores: Array<{ id: number; name: string }>; mobileMoneyCharge: { percent: number; fixed: number } };
+type Settings = { discountPercent: number; storeId: number | null; updatedAt: string | null; stores: Array<{ id: number; name: string }>; mobileMoneyCharge: { percent: number; fixed: number }; clubFeePercent?: number };
 const PRESETS = [0, 10, 20, 30, 40, 50];
 const money = (n: number) => `UGX ${Math.round(n).toLocaleString("en-US")}`;
 
@@ -96,9 +96,9 @@ const ClubSettings = () => {
           </Card>
 
           <Card className="p-4 sm:p-5">
-            <h2 className="m-0 text-base font-semibold text-brand-ink">Mobile money service charge</h2>
+            <h2 className="m-0 text-base font-semibold text-brand-ink">Mobile money charges</h2>
             <p className="m-0 mt-1 text-sm text-brand-muted">
-              Members paying by mobile money pay {saved.mobileMoneyCharge.percent}% + {money(saved.mobileMoneyCharge.fixed)} on top, shown to them as one "service charge". This is set on the server (CLUB_MARZ_FEE_PERCENT and CLUB_SERVICE_FEE).
+              Members pay only the price; nothing is added for mobile money. The club pays the charge ({saved.clubFeePercent ?? 4}% of each payment), so the club wallet receives the payment less {saved.clubFeePercent ?? 4}%. This is set on the server (MOMO_FEE_PERCENT).
             </p>
           </Card>
 

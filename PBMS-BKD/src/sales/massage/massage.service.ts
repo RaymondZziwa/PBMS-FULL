@@ -11,6 +11,7 @@ import {
 } from 'src/dto/pos.dto';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { balanceAfter, paymentStatusFor } from '../paymentStatus';
+import { nextReceiptNumber, RECEIPT_SERIES } from 'src/receipts/receipt-numbers';
 
 @Injectable()
 export class MassageSalesService {
@@ -32,6 +33,7 @@ export class MassageSalesService {
       // Create the sale
       const sale = await tx.massageSales.create({
         data: {
+          receiptNumber: await nextReceiptNumber(tx, RECEIPT_SERIES.MASSAGE),
           clientId: customerId,
           servedBy,
           status: paymentStatusFor(total, balance),

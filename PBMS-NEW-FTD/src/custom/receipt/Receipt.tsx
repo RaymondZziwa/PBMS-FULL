@@ -17,6 +17,14 @@ type Props = {
   status?: string;
   balance?: number;
   servedBy?: string;
+  /** Unique number from the server, e.g. RCP-2026-000123. */
+  receiptNumber?: string | null;
+  /** When the sale was made (reprints); defaults to now. */
+  date?: string | Date;
+  /** Amount paid so far, shown on part-paid receipts. */
+  paid?: number;
+  /** Shown big across the receipt, e.g. "VOID". */
+  stamp?: string;
 };
 
 const ugx = (n: number) => new Intl.NumberFormat("en-UG", { maximumFractionDigits: 0 }).format(Number(n) || 0);
@@ -38,9 +46,9 @@ const S: Record<string, CSSProperties> = {
 };
 
 /** A printable receipt with the company's own name, logo and contacts. */
-const Receipt = ({ title, subtitle, client, lines, total, paymentMethod, transactionId, status, balance, servedBy }: Props) => {
+const Receipt = ({ title, subtitle, client, lines, total, paymentMethod, transactionId, status, balance, servedBy, receiptNumber, date, paid, stamp }: Props) => {
   const c = useCompany();
-  const now = new Date().toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const now = (date ? new Date(date) : new Date()).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const words = `${numberToWords(Math.round(total))} shillings only`;
 
   return (
@@ -56,6 +64,14 @@ const Receipt = ({ title, subtitle, client, lines, total, paymentMethod, transac
       <hr style={S.rule} />
       <p style={S.title}>{title}</p>
       {subtitle && <p style={{ ...S.small, ...S.center, marginTop: -4, marginBottom: 6 }}>{subtitle}</p>}
+      {receiptNumber && (
+        <p style={{ margin: "0 0 6px", textAlign: "center", fontSize: 13, fontWeight: 700, letterSpacing: 0.5, fontFamily: "'Courier New', monospace" }}>
+          Receipt No. {receiptNumber}
+        </p>
+      )}
+      {stamp && (
+        <p style={{ margin: "0 0 6px", textAlign: "center", fontSize: 16, fontWeight: 800, letterSpacing: 4, border: "2px solid #000", padding: "2px 0" }}>{stamp}</p>
+      )}
       <div style={S.row}><span>Date</span><span>{now}</span></div>
       <div style={S.row}><span>Client</span><span>{client || "Walk-in"}</span></div>
       <div style={S.row}><span>Payment</span><span>{paymentMethod}</span></div>
@@ -94,10 +110,12 @@ const Receipt = ({ title, subtitle, client, lines, total, paymentMethod, transac
       </table>
       <hr style={S.rule} />
       <div style={S.total}><span>TOTAL</span><span>UGX {ugx(total)}</span></div>
+      {paid !== undefined && balance !== undefined && Number(balance) > 0 && <div style={S.row}><span>Paid</span><span>UGX {ugx(paid)}</span></div>}
       {balance !== undefined && Number(balance) > 0 && <div style={S.row}><span>Balance due</span><span>UGX {ugx(balance)}</span></div>}
       <p style={{ ...S.small, fontStyle: "italic", marginTop: 4 }}>{words.charAt(0).toUpperCase() + words.slice(1)}</p>
       <hr style={S.rule} />
       <div style={S.row}><span>Served by</span><span>{servedBy || "—"}</span></div>
+      {receiptNumber && <p style={{ ...S.small, ...S.center, marginTop: 8 }}>Quote {receiptNumber} for any query about this sale.</p>}
       <p style={{ ...S.small, ...S.center, marginTop: 8 }}>Goods sold are not refundable, returnable or exchangeable.</p>
       <p style={{ ...S.small, ...S.center, marginTop: 4, fontWeight: 700 }}>Thank you!</p>
     </div>

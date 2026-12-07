@@ -83,6 +83,7 @@ export const NAVIGATION: NavSection[] = [
           { label: "Client Purchases", path: "/sales/client-purchases" },
           { label: "Customers", path: "/sales/customers" },
           { label: "Customer Accounts", path: "/sales/customers/accounts" },
+          { label: "Receipts", path: "/sales/receipts" },
         ],
       },
       {
@@ -92,8 +93,8 @@ export const NAVIGATION: NavSection[] = [
         permission: "access_exhibition_module",
         children: [
           { label: "Exhibitions", path: "/exhibitions" },
-          { label: "Exhibition Inventory", path: "/exhibitions/stores/inventory" },
           { label: "Exhibition POS", path: "/exhibitions/pos" },
+          { label: "Exhibition Stock", path: "/exhibitions/stores/inventory" },
           { label: "Exhibition Expenses", path: "/exhibitions/expenses" },
         ],
       },

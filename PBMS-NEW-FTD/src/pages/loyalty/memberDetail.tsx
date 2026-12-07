@@ -11,6 +11,7 @@ import { Card, EmptyState, SkeletonRows } from "../../ui/Page";
 import { CLUB, fmtPhone, openAttachment, STATUS, type Member } from "./clubApi";
 import { Avatar, StatusBadge } from "./members";
 import MemberForm from "./memberForm";
+import CardDownloads from "./cardDownloads";
 
 const money = (n: number) => `UGX ${Math.round(n).toLocaleString("en-US")}`;
 const date = (d?: string | null) => (d ? new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -266,6 +267,8 @@ const ClubMemberDetail = () => {
           )}
         </Card>
 
+        <CardDownloads m={m} />
+
         <Card className="p-4 sm:p-5 lg:col-span-2">
           <h2 className="m-0 mb-3 text-base font-semibold text-brand-ink">Payments</h2>
           {!m.payments?.length ? (
@@ -278,7 +281,7 @@ const ClubMemberDetail = () => {
                     <th className="py-2 pr-3 font-semibold">Date</th>
                     <th className="py-2 pr-3 font-semibold">For</th>
                     <th className="py-2 pr-3 font-semibold">Phone</th>
-                    <th className="py-2 pr-3 text-right font-semibold">Charged</th>
+                    <th className="py-2 pr-3 text-right font-semibold">Paid</th>
                     <th className="py-2 pr-3 text-right font-semibold">To wallet</th>
                     <th className="py-2 font-semibold">Status</th>
                   </tr>

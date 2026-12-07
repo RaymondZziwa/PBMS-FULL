@@ -1,52 +1,58 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Param,
-  Post,
-  Put,
-} from '@nestjs/common';
-import {
-  CreateExhibitionStoreDto,
-  UpdateExhibitionStoreDto,
-} from 'src/dto/exhibition.dto';
+import { Body, Controller, Get, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
+import { CurrentUser, RequirePermissions } from 'src/auth/decorators';
+import { PERMISSIONS, type AuthenticatedUser } from 'src/auth/permissions';
 import { ExhibitionStoreService } from './exhibitionStore.service';
-import { RequirePermissions } from 'src/auth/decorators';
-import { PERMISSIONS } from 'src/auth/permissions';
 
-@Controller('api/exhibition-stores')
+/** The exhibition's own store: stock in from a main store, counts, write-offs, prices, returns. */
+@Controller('api/exhibitions')
 @RequirePermissions(PERMISSIONS.EXHIBITION)
 export class ExhibitionStoreController {
-  constructor(private svc: ExhibitionStoreService) {}
+  constructor(private readonly svc: ExhibitionStoreService) {}
 
-  @Post('save')
-  create(@Body() dto: CreateExhibitionStoreDto) {
-    return this.svc.create(dto);
+  /** A main store's stock, to choose what to send to an exhibition. */
+  @Get('main-stores/:storeId/stock')
+  mainStoreStock(@Param('storeId', ParseIntPipe) storeId: number, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.mainStoreStock(storeId, user);
   }
 
-  @Get('fetch-all')
-  findAll() {
-    return this.svc.findAll();
+  @Get(':id/store')
+  get(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.get(id, user);
   }
 
-  @Get('by-exhibition/:exhibitionId')
-  findByExhibition(@Param('exhibitionId') exhibitionId: number) {
-    return this.svc.findByExhibition(exhibitionId);
+  @Patch(':id/store')
+  settings(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.updateSettings(id, body, user);
   }
 
-  @Get(':id') findOne(@Param('id') id: string) {
-    return this.svc.findOne(Number(id));
+  @Post(':id/store/transfer-in')
+  transferIn(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.transferIn(id, body, user);
   }
 
-  @Put('modify/:id') update(
-    @Param('id') id: string,
-    @Body() dto: UpdateExhibitionStoreDto,
-  ) {
-    return this.svc.update(Number(id), dto);
+  @Post(':id/store/return')
+  async returnStock(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    const r = await this.svc.returnStock(id, body, user);
+    return { ...(await this.svc.get(id, user)), message: r.message };
   }
 
-  @Delete('delete/:id') remove(@Param('id') id: string) {
-    return this.svc.remove(Number(id));
+  @Post(':id/store/count')
+  count(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.count(id, body, user);
+  }
+
+  @Post(':id/store/write-off')
+  writeOff(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.writeOff(id, body, user);
+  }
+
+  @Post(':id/store/prices')
+  prices(@Param('id', ParseIntPipe) id: number, @Body() body: Record<string, unknown>, @CurrentUser() user: AuthenticatedUser) {
+    return this.svc.setPrices(id, body, user);
+  }
+
+  @Get(':id/store/movements')
+  movements(@Param('id', ParseIntPipe) id: number, @Query() q: { page?: string; movement?: string; itemId?: string }) {
+    return this.svc.movements(id, q);
   }
 }

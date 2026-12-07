@@ -147,8 +147,11 @@ export class MarzClient {
 
   async collectionStatus(uuid: string) {
     const res = await this.call('GET', `${this.base}/collect-money/${encodeURIComponent(uuid)}`);
-    const t = res?.data?.transaction ?? res?.data ?? {};
-    return { status: normaliseStatus(t.status), providerTransactionId: res?.data?.collection?.provider_transaction_id ?? null, amount: raw(res?.data?.collection?.amount ?? t.amount), raw: res };
+    // MarzPay doesn't document this response; read the status wherever it is.
+    const d = res?.data ?? {};
+    const t = d.transaction ?? d;
+    const status = normaliseStatus(t.status) ?? normaliseStatus(d.collection?.status) ?? normaliseStatus(d.status);
+    return { status, providerTransactionId: d.collection?.provider_transaction_id ?? t.provider_transaction_id ?? null, amount: raw(d.collection?.amount ?? t.amount), raw: res };
   }
 
   // ── Send money (we pay a phone) ─────────────────────────
